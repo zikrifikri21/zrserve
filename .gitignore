@@ -1,0 +1,9 @@
+/target
+/state
+# personal configuration
+/zrserve.toml
+/zrserve-apps.toml
+# runtime data when running from the repository
+/bin/
+/data/
+/www/

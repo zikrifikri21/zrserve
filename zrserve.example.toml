@@ -1,0 +1,29 @@
+# Domain pattern; must contain {name}.
+format = "{name}.test"
+# Every folder inside these roots becomes a site.
+roots = ["C:/zrserve/www"]
+# Folder holding bin/, data/, etc/ and usr/.
+base = "C:/zrserve"
+services = ["nginx", "php", "mysql"]
+# instance = "second"   # only for an additional installation
+
+# Selected versions: folder names under <base>/bin/<tool>. See `zrserve list`.
+[use]
+
+[ports]
+http = 80
+https = 0 # 0 disables HTTPS
+php = 9100
+php_workers = 2
+mysql = 3306
+postgresql = 5432
+smtp = 1025
+mailpit = 8025
+
+# Optional per-site settings, keyed by folder name.
+# [site.shop]
+# host = "shop.example"
+# root = "public"
+#
+# [site.api]
+# proxy = "http://127.0.0.1:8000"

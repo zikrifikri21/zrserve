@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+- Fix: the Terminal button and Quick App console could close immediately
+
+- Choose which terminal the Terminal button opens, including any other program
+- Command history is kept in Command Prompt when Cmder is present
+
 ## 0.1.0
 
 First release, for Windows x64.

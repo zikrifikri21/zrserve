@@ -1,5 +1,6 @@
 //! Window logic without drawing: config, external tools, startup, database, Quick App.
 
+use super::terminal;
 use std::{
     fs,
     os::windows::process::CommandExt,
@@ -10,7 +11,6 @@ use zrserve::apps_file;
 use zrserve::desktop::{CREATE_NO_WINDOW, named, sibling};
 use zrserve::i18n::{t, tf};
 
-const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
 /// Save the domain pattern to zrserve.toml without changing other lines.
@@ -168,22 +168,20 @@ pub fn env_script(info: &Info) -> String {
     script
 }
 
-/// Terminal with the selected versions. An existing usr/user.cmd is called first,
-/// so that the choices made in zrserve win.
-pub fn terminal(info: &Info, state: &Path) -> Result<(), String> {
+/// cmd.exe forgets its history when closed. If Cmder is present, its Clink keeps it,
+/// in the same file Cmder uses. Only for the interactive terminal, not for scripts.
+pub fn history_script(info: &Info) -> String {
+    let cmder = info.base.join("bin/cmder");
+    let clink = cmder.join("vendor/clink/clink_x64.exe");
+    if !clink.is_file() {
+        return String::new();
+    }
     let windows = |p: PathBuf| p.display().to_string().replace('/', "\\");
-    let script = env_script(info);
-    fs::create_dir_all(state).map_err(|e| e.to_string())?;
-    let file = state.join("env.cmd");
-    fs::write(&file, script).map_err(|e| e.to_string())?;
-    Command::new("cmd")
-        .args(["/K", "call"])
-        .arg(windows(file))
-        .current_dir(&info.root)
-        .creation_flags(CREATE_NEW_CONSOLE)
-        .spawn()
-        .map(drop)
-        .map_err(|e| e.to_string())
+    format!(
+        "@\"{}\" inject --quiet --profile \"{}\"\r\n",
+        windows(clink),
+        windows(cmder.join("config"))
+    )
 }
 
 fn reg(args: &[&str]) -> bool {
@@ -327,11 +325,8 @@ pub fn create_project(config: &Path, info: &Info, template: &str, name: &str, da
     let file = config.with_file_name("state").join("quick.cmd");
     fs::create_dir_all(file.parent().ok_or("path has no parent folder")?).map_err(|e| e.to_string())?;
     fs::write(&file, script).map_err(|e| e.to_string())?;
-    Command::new("cmd")
+    terminal::console(&info.root, "/C", &file)
         .env("ZRSERVE_CONFIG", config)
-        .args(["/C", "call"])
-        .arg(file.display().to_string().replace('/', "\\"))
-        .creation_flags(CREATE_NEW_CONSOLE)
         .spawn()
         .map(drop)
         .map_err(|e| e.to_string())

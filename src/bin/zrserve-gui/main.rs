@@ -4,6 +4,7 @@
 mod canvas;
 mod extras;
 mod pages;
+mod terminal;
 
 use canvas::{Assets, Canvas, contains, wide};
 use extras::Info;
@@ -87,6 +88,7 @@ enum Field {
     Port(usize),
     Version,
     Project,
+    Terminal,
     App(usize),
     Job(usize),
 }
@@ -125,6 +127,7 @@ struct App {
     config: PathBuf,
     info: Info,
     prefs: Prefs,
+    terminals: Vec<terminal::Terminal>,
     startup: bool,
     report: Report,
     pending: Option<mpsc::Receiver<Report>>,
@@ -187,6 +190,7 @@ impl App {
         let mut app = App {
             window: 0,
             prefs: Prefs::load(&config),
+            terminals: terminal::detect(&info),
             startup: extras::startup_enabled(),
             seen: modified(&config),
             config,
@@ -356,7 +360,12 @@ impl App {
             "Stop All" => return self.start_job(&["stop"]),
             "Web" => return self.go(Page::Sites),
             "Database" => extras::database(&self.info, &self.prefs.database),
-            "Terminal" => extras::terminal(&self.info, &self.config.with_file_name("state")),
+            "Terminal" => terminal::open(
+                &self.info,
+                &self.config.with_file_name("state"),
+                &self.terminals,
+                &self.prefs.terminal,
+            ),
             _ => extras::explorer(&self.info.root),
         };
         self.report_error(result);

@@ -138,6 +138,8 @@ pub fn mark_changed(config: &Path) {
 #[serde(default)]
 pub struct Prefs {
     pub database: String,
+    /// A detected terminal id, or the path of another program.
+    pub terminal: String,
     pub start_services: bool,
     pub close_to_tray: bool,
     pub language: String,
@@ -147,6 +149,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Prefs {
             database: "heidisql".into(),
+            terminal: "cmd".into(),
             start_services: false,
             close_to_tray: true,
             language: "en".into(),

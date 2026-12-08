@@ -537,6 +537,12 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Already exists: {}", "Sudah ada: {}", "すでに存在します: {}"),
     ("Not found: {}", "Tidak ditemukan: {}", "見つかりません: {}"),
     (
+        "Terminal button opens",
+        "Tombol Terminal membuka",
+        "ターミナルボタンで開くもの",
+    ),
+    ("Or any other program", "Atau program lain", "その他のプログラム"),
+    (
         "Could not change the startup setting",
         "Gagal mengubah pengaturan startup",
         "スタートアップ設定を変更できませんでした",

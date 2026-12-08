@@ -681,6 +681,29 @@ fn preferences(ui: &mut Ui) {
     });
 
     ui.gap(8.0);
+    ui.heading("Terminal button opens");
+    for i in 0..ui.app.terminals.len() {
+        let (id, label) = (ui.app.terminals[i].id, ui.app.terminals[i].label);
+        ui.check(label, ui.app.prefs.terminal == id, true, move |a| {
+            a.prefs.terminal = id.into();
+            a.save_prefs();
+        });
+    }
+    ui.newline();
+    ui.note("Or any other program", 11.0, S500);
+    ui.input(Field::Terminal, 300.0, "C:\\path\\to\\terminal.exe");
+    let path = ui.app.value(Field::Terminal).trim().trim_matches('"').to_owned();
+    let usable = path.to_ascii_lowercase().ends_with(".exe") && Path::new(&path).is_file();
+    ui.button("Use", usable, move |a| {
+        a.prefs.terminal = path.clone();
+        a.save_prefs();
+    });
+    if !ui.app.terminals.iter().any(|t| t.id == ui.app.prefs.terminal) {
+        let current = ui.app.prefs.terminal.clone();
+        ui.check(&current, true, true, |_| {});
+    }
+
+    ui.gap(8.0);
     ui.heading("HTTPS");
     ui.note(
         if ui.app.info.https {

@@ -1,4 +1,8 @@
-# zrserve
+<p align="center">
+  <img src="assets/logo.png" alt="zrserve logo" width="160">
+</p>
+
+<h1 align="center">zrserve</h1>
 
 A small, native local development environment for Windows: Nginx, PHP, MySQL, PostgreSQL and Mailpit,
 with per-project domains, local HTTPS, version management, cron jobs and project templates.
@@ -33,6 +37,7 @@ Writing the Windows hosts file needs Administrator rights; the window asks throu
 | Versions | PHP, MySQL, PostgreSQL, Nginx, Java, Maven, Gradle, Node.js, Bun, Rust (through rustup), Python |
 | HTTPS | A local certificate authority restricted to your local domains (needs `openssl.exe`) |
 | Automation | Long-running apps, cron jobs, start with Windows |
+| Terminal | Command Prompt, Windows Terminal, PowerShell, Git Bash, Cmder, WezTerm, Alacritty or any other program |
 | Quick App | Blank, WordPress, Laravel, Next.js, Symfony, CakePHP; extend with `usr/sites.conf` |
 
 ## Command line

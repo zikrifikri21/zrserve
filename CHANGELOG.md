@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+### Fixed
+- The Windows executables now carry the zrserve icon (Explorer, taskbar, shortcuts)
+
 ## 0.4.0
 
 ### Added

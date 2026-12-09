@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+### Added
+- Self-update: `zrserve update check` and `zrserve update`, also under Preferences > Updates. Downloads the latest
+  release, verifies its SHA-256 and replaces the program files in place (the whole `.app` on macOS). Restart afterwards.
+
 ## 0.3.0
 
 ### Added

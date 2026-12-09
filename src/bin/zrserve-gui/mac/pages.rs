@@ -461,6 +461,16 @@ fn preferences(app: &mut App, ui: &mut egui::Ui) {
         }
     });
 
+    heading(ui, "Updates");
+    ui.horizontal_wrapped(|ui| {
+        if button(ui, "Check for updates", idle) {
+            app.start_job(&["update", "check"]);
+        }
+        if button(ui, "Update now", idle) {
+            app.start_job(&["update"]);
+        }
+    });
+
     ui.add_space(12.0);
     ui.horizontal_wrapped(|ui| {
         if button(ui, "Edit zrserve.toml", true) {

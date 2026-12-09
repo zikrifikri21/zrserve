@@ -70,6 +70,7 @@ zrserve ports http=8080 mysql=3307
 zrserve <list|available> [tool]
 zrserve install <tool> <version>
 zrserve use <tool> <folder>
+zrserve update [check]
 ```
 
 ## Configuration

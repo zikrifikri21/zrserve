@@ -4,6 +4,7 @@ mod ports;
 mod services;
 mod sites;
 mod ssl;
+mod update;
 
 use serde::Deserialize;
 use std::{collections::BTreeMap, env, fs, path::PathBuf, process::ExitCode};
@@ -94,7 +95,7 @@ pub fn load() -> Result<Config> {
 
 fn run() -> Result<()> {
     let command = env::args().nth(1).unwrap_or_default();
-    const COMMANDS: [&str; 17] = [
+    const COMMANDS: [&str; 18] = [
         "list",
         "sites",
         "start",
@@ -112,6 +113,7 @@ fn run() -> Result<()> {
         "app",
         "job",
         "ports",
+        "update",
     ];
     if !COMMANDS.contains(&command.as_str()) {
         println!(
@@ -125,9 +127,18 @@ fn run() -> Result<()> {
        zrserve default <tool>
        zrserve ssl <trust|untrust>
        zrserve app <start|stop|status> [name]
-       zrserve job <name>"
+       zrserve job <name>
+       zrserve update [check]"
         );
         return Ok(());
+    }
+    update::cleanup();
+    if command == "update" {
+        return if env::args().nth(2).as_deref() == Some("check") {
+            update::check()
+        } else {
+            update::run()
+        };
     }
     let config = load()?;
     let only = env::args().nth(2);

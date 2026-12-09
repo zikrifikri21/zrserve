@@ -449,6 +449,9 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Remove certificate", "Hapus sertifikat", "証明書を削除"),
     ("Edit zrserve.toml", "Ubah zrserve.toml", "zrserve.toml を編集"),
     ("Open logs", "Buka log", "ログを開く"),
+    ("Updates", "Pembaruan", "アップデート"),
+    ("Check for updates", "Cek pembaruan", "更新を確認"),
+    ("Update now", "Perbarui sekarang", "今すぐ更新"),
     // versi
     (
         "Official download page",

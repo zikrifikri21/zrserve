@@ -758,6 +758,11 @@ fn preferences(ui: &mut Ui) {
         a.start_job(&["ssl", "remove"])
     });
 
+    ui.gap(8.0);
+    ui.heading("Updates");
+    ui.button("Check for updates", idle, |a| a.start_job(&["update", "check"]));
+    ui.button("Update now", idle, |a| a.start_job(&["update"]));
+
     ui.gap(12.0);
     ui.button("Edit zrserve.toml", true, |a| {
         let result = extras::open("notepad", Some(&a.config));

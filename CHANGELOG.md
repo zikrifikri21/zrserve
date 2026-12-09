@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+### Fixed
+- Checking for updates failed with HTTP 403 on networks that share an IP address, because GitHub limits anonymous
+  API requests. The latest version is now read from the release page redirect, which has no such limit.
+
 ## 0.5.0
 
 ### Added

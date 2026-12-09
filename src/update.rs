@@ -3,14 +3,14 @@
 //! `*.zrold` and the new one takes its name; the leftovers are removed on the next run.
 
 use crate::Result;
-use serde_json::Value;
 use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
 };
 
-const LATEST: &str = "https://api.github.com/repos/zikrifikri21/zrserve/releases/latest";
+const LATEST: &str = "https://github.com/zikrifikri21/zrserve/releases/latest";
+const TAG: &str = "https://github.com/zikrifikri21/zrserve/releases/tag/v";
 const DOWNLOADS: &str = "https://github.com/zikrifikri21/zrserve/releases/download/";
 const SUFFIX: &str = if cfg!(windows) {
     "-windows-x64.zip"
@@ -32,13 +32,15 @@ fn numbers(v: &str) -> Vec<u32> {
         .collect()
 }
 
-fn curl(extra: &[&str], url: &str) -> Result<Vec<u8>> {
+fn curl_program() -> PathBuf {
     #[cfg(windows)]
-    let program =
-        PathBuf::from(env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32/curl.exe");
+    return PathBuf::from(env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32/curl.exe");
     #[cfg(not(windows))]
-    let program = PathBuf::from("/usr/bin/curl");
-    let out = Command::new(program)
+    return PathBuf::from("/usr/bin/curl");
+}
+
+fn curl(extra: &[&str], url: &str) -> Result<Vec<u8>> {
+    let out = Command::new(curl_program())
         .args([
             "-fsSL",
             "--proto",
@@ -57,26 +59,34 @@ fn curl(extra: &[&str], url: &str) -> Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
+/// The newest version, read from where the "latest" page redirects to. The GitHub API is not used:
+/// anonymous API requests are limited per IP address and answer 403 on shared networks.
 fn latest() -> Result<Release> {
-    let json: Value = serde_json::from_slice(&curl(&["--max-time", "30"], LATEST)?)?;
-    let version = json["tag_name"]
-        .as_str()
-        .ok_or("the release has no version")?
-        .trim_start_matches('v')
+    let out = Command::new(curl_program())
+        .args([
+            "-sS",
+            "--proto",
+            "=https",
+            "--connect-timeout",
+            "20",
+            "--max-time",
+            "30",
+        ])
+        .args(["-o", if cfg!(windows) { "NUL" } else { "/dev/null" }])
+        .args(["-w", "%{redirect_url}", LATEST])
+        .output()?;
+    if !out.status.success() {
+        return Err(format!("{LATEST}: {}", String::from_utf8_lossy(&out.stderr).trim()).into());
+    }
+    let target = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    let version = target
+        .strip_prefix(TAG)
+        .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.'))
+        .ok_or("could not read the latest version from GitHub")?
         .to_owned();
-    let asset = |wanted: &dyn Fn(&str) -> bool| {
-        json["assets"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|a| a["name"].as_str().is_some_and(wanted))
-            .filter_map(|a| a["browser_download_url"].as_str())
-            .find(|url| url.starts_with(DOWNLOADS))
-            .map(str::to_owned)
-    };
     Ok(Release {
-        zip: asset(&|n| n.ends_with(SUFFIX)).ok_or("this release has no package for this system")?,
-        sums: asset(&|n| n == "SHA256SUMS.txt").ok_or("this release has no checksums")?,
+        zip: format!("{DOWNLOADS}v{version}/zrserve-v{version}{SUFFIX}"),
+        sums: format!("{DOWNLOADS}v{version}/SHA256SUMS.txt"),
         version,
     })
 }

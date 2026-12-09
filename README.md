@@ -21,11 +21,15 @@ macOS (11 or newer, Apple Silicon or Intel) is described in [macOS](#macos). Lin
 
 ## Getting started
 
-1. Download the zip from the [latest release](https://github.com/zikrifikri21/zrserve/releases/latest) and unpack it
-   into a writable folder (not `Program Files`).
-2. Run `zrserve-gui.exe`. A `zrserve.toml` and a `www` folder are created on first start.
-3. Open **Versions** and download Nginx, PHP and MySQL. The first version of each tool is selected automatically.
-4. Click **Start All**. Every folder in `www` is served as `http://<folder>.test`.
+1. Download `zrserve-v<version>-windows-x64-setup.exe` from the
+   [latest release](https://github.com/zikrifikri21/zrserve/releases/latest) and run it. It asks where to install
+   (per user by default; pick any writable folder) and which tools to download. If Laragon is found, you can keep using
+   its folders in place or start fresh. Prefer no installer? Unpack the `windows-x64.zip` into a writable folder
+   (not `Program Files`) and run `zrserve-gui.exe`.
+2. Open **Versions** any time to add or switch tools. The first version of each tool is selected automatically.
+3. Click **Start All**. Every folder in `www` is served as `http://<folder>.test`.
+
+The installer is an Inno Setup `.exe`; there is no `.msi`. Apache is not supported.
 
 Writing the Windows hosts file needs Administrator rights; the window asks through a UAC prompt for that step only.
 
@@ -33,11 +37,13 @@ Writing the Windows hosts file needs Administrator rights; the window asks throu
 
 macOS uses [Homebrew](https://brew.sh) as its package source instead of downloading zips.
 
-1. Download `zrserve-v<version>-macos-universal.zip`, unpack it and drag `zrserve.app` to Applications.
+1. Download `zrserve-v<version>-macos-universal.dmg`, open it and drag `zrserve.app` to Applications
+   (a `.zip` with the same app is also published; there is no `.pkg`).
    The app is not notarised: the first time, right-click it and choose **Open**, or run
    `xattr -dr com.apple.quarantine /Applications/zrserve.app`.
-2. Open **Versions** and install Nginx and PHP (and MySQL, PostgreSQL, Mailpit if you need them). This runs
-   `brew install` and links the result into zrserve's `bin` folder.
+2. On first start the **Setup** page asks for the project folder and which tools to install (Nginx, PHP, MySQL,
+   PostgreSQL, Mailpit). This runs `brew install` and links the result into zrserve's `bin` folder.
+   You can add more later on **Versions**.
 3. Put projects in `~/Sites`, then click **Start All**. Every folder is served as `http://<folder>.test:8080`.
 
 Notes:

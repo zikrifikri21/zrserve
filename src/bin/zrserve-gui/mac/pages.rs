@@ -1,6 +1,6 @@
 //! Window contents. egui calls these every frame, so they only read state and record button presses.
 
-use super::{App, DATABASE_APPS, PORTS, Page, TOOLS, system};
+use super::{App, DATABASE_APPS, PORTS, Page, SETUP_TOOLS, TOOLS, system};
 use eframe::egui::{self, Align, Color32, Layout, RichText};
 use zrserve::{
     apps_file,
@@ -25,6 +25,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 Page::Versions => versions(app, ui),
                 Page::Apps => apps(app, ui),
                 Page::Quick => quick(app, ui),
+                Page::Setup => setup(app, ui),
             }
         });
     });
@@ -78,6 +79,7 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
                 Page::Versions => "Versions",
                 Page::Apps => "Apps & Cron",
                 Page::Quick => "Quick App",
+                Page::Setup => "Setup",
                 _ => "Preferences",
             };
             ui.label(RichText::new(t(title)).strong().size(16.0));
@@ -102,6 +104,7 @@ fn menu(app: &mut App, ui: &mut egui::Ui) {
             ("Project", Page::Sites),
             ("Quick app", Page::Quick),
             ("Apps & Cron", Page::Apps),
+            ("Setup", Page::Setup),
             ("Preferences", Page::Preferences),
         ] {
             if ui.button(t(label)).clicked() {
@@ -699,6 +702,51 @@ fn apps(app: &mut App, ui: &mut egui::Ui) {
         app.open_logs();
     }
     log(ui, &app.report.log.clone());
+}
+
+fn setup(app: &mut App, ui: &mut egui::Ui) {
+    let working = app.versions.job.is_some();
+    note(
+        ui,
+        t("Choose where your projects live and what to install. You can change all of this later."),
+    );
+    heading(ui, "Project folder");
+    ui.label(app.info.root.display().to_string());
+    if button(ui, "Change", app.folder.is_none()) {
+        app.pick_folder(Some(0));
+    }
+    heading(ui, "Install with Homebrew");
+    let brew = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
+        .iter()
+        .any(|p| std::path::Path::new(p).is_file());
+    if !brew {
+        ui.colored_label(
+            AMBER,
+            "Homebrew is not installed. Install it from https://brew.sh, then open Setup again.",
+        );
+    }
+    for (i, (_, label)) in SETUP_TOOLS.iter().enumerate() {
+        ui.checkbox(&mut app.fields.setup[i], *label);
+    }
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        let tools: Vec<&'static str> = SETUP_TOOLS
+            .iter()
+            .zip(app.fields.setup)
+            .filter_map(|((tool, _), on)| on.then_some(*tool))
+            .collect();
+        if button(ui, "Install selected", brew && !working && !tools.is_empty()) {
+            app.setup_install(tools);
+        }
+        if button(ui, "Done", !working) {
+            app.go(Page::Home);
+        }
+        if working {
+            ui.label(RichText::new(t("Working…")).weak());
+        }
+    });
+    note(ui, &app.feedback.clone());
+    log(ui, &app.versions.log.clone());
 }
 
 fn quick(app: &mut App, ui: &mut egui::Ui) {

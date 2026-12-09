@@ -40,6 +40,15 @@ const PORTS: [(&str, &str); 7] = [
     ("mailpit", "Mailpit web"),
 ];
 
+/// Offered on the first-run Setup page.
+const SETUP_TOOLS: [(&str, &str); 5] = [
+    ("nginx", "Nginx"),
+    ("php", "PHP"),
+    ("mysql", "MySQL"),
+    ("postgresql", "PostgreSQL"),
+    ("mailpit", "Mailpit"),
+];
+
 const DATABASE_APPS: [(&str, &str); 4] = [
     ("tableplus", "TablePlus"),
     ("sequelace", "Sequel Ace"),
@@ -56,6 +65,7 @@ enum Page {
     Versions,
     Apps,
     Quick,
+    Setup,
 }
 
 #[derive(Default)]
@@ -88,6 +98,7 @@ struct Fields {
     terminal: String,
     app: [String; 3],
     job: [String; 4],
+    setup: [bool; 5],
 }
 
 pub struct App {
@@ -126,6 +137,11 @@ fn run(config: &Path, args: &[String]) -> Report {
         status: cli(config, "gui.log", &["status".into()]),
         sites: cli(config, "gui.log", &["sites".into()]),
     }
+}
+
+/// Exists once the first-run Setup page has been left.
+fn setup_marker(config: &Path) -> PathBuf {
+    config.parent().unwrap_or(Path::new(".")).join("state/setup-done")
 }
 
 fn modified(config: &Path) -> Option<SystemTime> {
@@ -170,6 +186,12 @@ impl App {
         };
         app.fields.format = app.info.format.clone();
         app.fill_ports();
+        app.fields.setup = [true, true, true, false, false];
+        if !setup_marker(&app.config).exists() {
+            app.page = Page::Setup;
+            app.start_job(&[]);
+            return app;
+        }
         if app.prefs.start_services {
             app.start_job(&["start"]);
         } else {
@@ -270,7 +292,39 @@ impl App {
         }
     }
 
+    /// Installs the ticked tools one after the other; the result lands in the Versions log.
+    fn setup_install(&mut self, tools: Vec<&'static str>) {
+        let config = self.config.clone();
+        self.versions.log.clear();
+        self.versions.job = Some((
+            "install",
+            spawn(&self.ctx, move || {
+                tools
+                    .iter()
+                    .map(|tool| {
+                        cli(
+                            &config,
+                            "gui-package.log",
+                            &["install".into(), (*tool).into(), "latest".into()],
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(
+                        "
+",
+                    )
+            }),
+        ));
+    }
+
     fn go(&mut self, page: Page) {
+        if self.page == Page::Setup && page != Page::Setup {
+            let marker = setup_marker(&self.config);
+            if let Some(folder) = marker.parent() {
+                let _ = fs::create_dir_all(folder);
+            }
+            let _ = fs::write(marker, "");
+        }
         match page {
             Page::Home => self.info = Info::read(&self.config),
             Page::Apps => self.load_apps(),

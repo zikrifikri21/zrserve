@@ -39,9 +39,27 @@ fn first_run() -> Option<PathBuf> {
     std::fs::create_dir_all(&base).ok()?;
     let file = base.join("zrserve.toml");
     let base = base.display().to_string().replace('\\', "/");
-    std::fs::write(&file, default_config(&base)).ok()?;
+    std::fs::write(&file, default_config(&base, &www(&base))).ok()?;
     let _ = std::fs::create_dir_all(www(&base));
     Some(file)
+}
+
+/// For the installer: write the first config with a chosen base and project folder.
+/// An existing config is never touched.
+pub fn init(base: Option<&str>, www_folder: Option<&str>) -> std::io::Result<(PathBuf, bool)> {
+    let folder = app_folder().ok_or_else(|| std::io::Error::other("no program folder"))?;
+    let file = folder.join("zrserve.toml");
+    if file.is_file() {
+        return Ok((file, false));
+    }
+    std::fs::create_dir_all(&folder)?;
+    let slash = |s: &str| s.replace('\\', "/");
+    let own = slash(&folder.display().to_string());
+    let base = base.map_or(own.clone(), slash);
+    let www_folder = www_folder.map_or_else(|| www(&own), slash);
+    std::fs::write(&file, default_config(&base, &www_folder))?;
+    std::fs::create_dir_all(&www_folder)?;
+    Ok((file, true))
 }
 
 /// Default project folder: next to the program on Windows, ~/Sites on macOS.
@@ -56,8 +74,7 @@ fn www(base: &str) -> String {
 }
 
 /// No tool is installed yet; the first version downloaded is selected automatically.
-pub fn default_config(base: &str) -> String {
-    let www = www(base);
+pub fn default_config(base: &str, www: &str) -> String {
     // below 1024 a port needs administrator rights on macOS
     let http = if cfg!(windows) { 80 } else { 8080 };
     format!(

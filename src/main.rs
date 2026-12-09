@@ -95,7 +95,7 @@ pub fn load() -> Result<Config> {
 
 fn run() -> Result<()> {
     let command = env::args().nth(1).unwrap_or_default();
-    const COMMANDS: [&str; 18] = [
+    const COMMANDS: [&str; 19] = [
         "list",
         "sites",
         "start",
@@ -114,6 +114,7 @@ fn run() -> Result<()> {
         "job",
         "ports",
         "update",
+        "init",
     ];
     if !COMMANDS.contains(&command.as_str()) {
         println!(
@@ -128,7 +129,8 @@ fn run() -> Result<()> {
        zrserve ssl <trust|untrust>
        zrserve app <start|stop|status> [name]
        zrserve job <name>
-       zrserve update [check]"
+       zrserve update [check]
+       zrserve init [--base <folder> --www <folder>]"
         );
         return Ok(());
     }
@@ -139,6 +141,9 @@ fn run() -> Result<()> {
         } else {
             update::run()
         };
+    }
+    if command == "init" {
+        return init();
     }
     let config = load()?;
     let only = env::args().nth(2);
@@ -195,6 +200,27 @@ fn run() -> Result<()> {
     }
 }
 
+/// Used by the Windows installer: write the first config; `--base` reuses an existing Laragon folder.
+fn init() -> Result<()> {
+    let args: Vec<String> = env::args().skip(2).collect();
+    let option = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .map(String::as_str)
+    };
+    let (file, created) = config_path::init(option("--base"), option("--www"))?;
+    if !created {
+        println!("{} already exists; left as it is", file.display());
+        return Ok(());
+    }
+    println!("created {}", file.display());
+    if option("--base").is_some() {
+        packages::adopt(&load()?, &config_file()?)?;
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -209,7 +235,7 @@ fn main() -> ExitCode {
 mod tests {
     #[test]
     fn default_config_is_valid() {
-        let c: super::Config = toml::from_str(&crate::config_path::default_config("D:/x")).unwrap();
+        let c: super::Config = toml::from_str(&crate::config_path::default_config("D:/x", "D:/x/www")).unwrap();
         assert!(c.versions.is_empty() && c.ports.https == 0 && c.format == "{name}.test");
     }
 }

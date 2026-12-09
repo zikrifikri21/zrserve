@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+### Added
+- Windows installer (`zrserve-v<version>-windows-x64-setup.exe`): choose the folder and which tools to download
+  (Nginx, PHP, MySQL, PostgreSQL, Node.js, Bun, Java, Maven, Gradle). When Laragon is found, either keep using its
+  folders in place (programs, databases and www stay where they are) or start fresh.
+- macOS disk image (`.dmg`) and a Setup page on first start: project folder and tools to install with Homebrew
+- `zrserve install <tool> latest` on Windows, and `zrserve init [--base <folder> --www <folder>]`
+
 ## 0.4.1
 
 ### Fixed

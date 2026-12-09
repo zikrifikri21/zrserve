@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, for-mac]
+    branches: ['**']
   pull_request:
 
 permissions:
@@ -18,6 +18,29 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - run: cargo build --release
+
+      - name: Zip and installer
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $st = "dist\zrserve"
+          New-Item -ItemType Directory -Force "$stssets" | Out-Null
+          Copy-Item targetelease\zrserve.exe,targetelease\zrserve-gui.exe,targetelease\zrserve-tray.exe,LICENSE,README.md,CHANGELOG.md,zrserve.example.toml $st
+          Copy-Item assets\logo.png "$stssets"
+          Copy-Item assets\phosphor\LICENSE "$st\LICENSE-Phosphor-Icons"
+          Compress-Archive -Path "$st\*" -DestinationPath "dist\zrserve-v$v-windows-x64.zip"
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) { choco install innosetup -y --no-progress }
+          $path = if ($iscc) { $iscc.Source } else { "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $path /Qp "/DVersion=$v" "/DDist=$PWD\$st" installer\zrserve.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          Move-Item dist-setup\*.exe dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zrserve-windows
+          path: |
+            dist/*.zip
+            dist/*.exe
 
   macos:
     runs-on: macos-latest
@@ -64,8 +87,15 @@ jobs:
           cp assets/phosphor/LICENSE dist/LICENSE-Phosphor-Icons
           (cd dist && zip -qry "zrserve-v$version-macos-universal.zip" zrserve.app LICENSE README.md CHANGELOG.md LICENSE-Phosphor-Icons)
           lipo -info dist/zrserve.app/Contents/MacOS/zrserve-gui
+          # disk image: drag zrserve.app onto Applications
+          mkdir -p dist/dmg
+          cp -R dist/zrserve.app dist/dmg/
+          ln -s /Applications dist/dmg/Applications
+          hdiutil create -volname zrserve -srcfolder dist/dmg -ov -format UDZO "dist/zrserve-v$version-macos-universal.dmg"
 
       - uses: actions/upload-artifact@v4
         with:
           name: zrserve-macos-universal
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*.dmg

@@ -303,6 +303,14 @@ fn between(page: &str, before: &str, after: &str) -> Vec<String> {
 
 #[cfg(windows)]
 pub fn available(tool: &str) -> Result<()> {
+    for v in listing(tool)? {
+        println!("{v}");
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn listing(tool: &str) -> Result<Vec<String>> {
     let strings = |v: &Value, f: &dyn Fn(&Value) -> Option<String>| -> Vec<String> {
         v.as_array().into_iter().flatten().filter_map(f).collect()
     };
@@ -422,10 +430,7 @@ pub fn available(tool: &str) -> Result<()> {
         other => return Err(format!("{other}: no online list, type the version number").into()),
     };
     found.truncate(12);
-    for v in found {
-        println!("{v}");
-    }
-    Ok(())
+    Ok(found)
 }
 
 #[cfg(windows)]
@@ -557,6 +562,14 @@ pub fn install(config: &Config, name: &str, version: &str) -> Result<()> {
     if name == "rust" {
         return install_rust(version);
     }
+    let newest;
+    let version = if version == "latest" {
+        newest = listing(name)?.into_iter().next().ok_or("no online version found")?;
+        println!("latest is {newest}");
+        newest.as_str()
+    } else {
+        version
+    };
     let download = source(name, version)?;
     let dir = home(config, tool);
     fs::create_dir_all(&dir)?;
@@ -800,6 +813,29 @@ pub fn select(config: &Config, path: &Path, name: &str, folder: &str) -> Result<
     if let Some(service) = restart {
         services::start(&crate::load()?, Some(service))?;
     }
+    Ok(())
+}
+
+/// Reusing a Laragon folder: select what is installed there and leave its databases where they are.
+pub fn adopt(config: &Config, path: &Path) -> Result<()> {
+    let mut text = fs::read_to_string(path)?;
+    for name in ["nginx", "php", "mysql", "postgresql"] {
+        let found = installed(config, find(name)?);
+        let Some(folder) = found.last() else { continue };
+        if matches!(name, "mysql" | "postgresql") {
+            let data = config.base.join("data").join(name);
+            let used = fs::read_dir(&data).is_ok_and(|mut d| d.next().is_some());
+            // with several versions it is unknown which one the data belongs to
+            if found.len() != 1 || !used {
+                println!("{name}: choose the version on the Versions page");
+                continue;
+            }
+            text = set_key(&text, "data", name, &slash(&data));
+        }
+        text = set_key(&text, "use", name, folder);
+        println!("{name} is now {folder}");
+    }
+    fs::write(path, text)?;
     Ok(())
 }
 

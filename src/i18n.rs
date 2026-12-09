@@ -450,6 +450,14 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Edit zrserve.toml", "Ubah zrserve.toml", "zrserve.toml を編集"),
     ("Open logs", "Buka log", "ログを開く"),
     ("Updates", "Pembaruan", "アップデート"),
+    ("Setup", "Pengaturan awal", "初期設定"),
+    (
+        "Choose where your projects live and what to install. You can change all of this later.",
+        "Pilih lokasi proyek dan apa yang ingin dipasang. Semua ini bisa diubah nanti.",
+        "プロジェクトの場所とインストールする項目を選んでください。後から変更できます。",
+    ),
+    ("Install selected", "Pasang yang dipilih", "選択をインストール"),
+    ("Done", "Selesai", "完了"),
     ("Check for updates", "Cek pembaruan", "更新を確認"),
     ("Update now", "Perbarui sekarang", "今すぐ更新"),
     // versi

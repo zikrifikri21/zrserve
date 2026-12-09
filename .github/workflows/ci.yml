@@ -23,18 +23,20 @@ jobs:
         shell: pwsh
         run: |
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-          $st = "dist\zrserve"
-          New-Item -ItemType Directory -Force "$stssets" | Out-Null
-          Copy-Item targetelease\zrserve.exe,targetelease\zrserve-gui.exe,targetelease\zrserve-tray.exe,LICENSE,README.md,CHANGELOG.md,zrserve.example.toml $st
-          Copy-Item assets\logo.png "$stssets"
-          Copy-Item assets\phosphor\LICENSE "$st\LICENSE-Phosphor-Icons"
-          Compress-Archive -Path "$st\*" -DestinationPath "dist\zrserve-v$v-windows-x64.zip"
+          $st = "dist/zrserve"
+          New-Item -ItemType Directory -Force "$st/assets" | Out-Null
+          $release = "target/release"
+          Copy-Item "$release/zrserve.exe", "$release/zrserve-gui.exe", "$release/zrserve-tray.exe", LICENSE, README.md, CHANGELOG.md, zrserve.example.toml $st
+          Copy-Item assets/logo.png "$st/assets"
+          Copy-Item assets/phosphor/LICENSE "$st/LICENSE-Phosphor-Icons"
+          Compress-Archive -Path "$st/*" -DestinationPath "dist/zrserve-v$v-windows-x64.zip"
           $iscc = Get-Command iscc -ErrorAction SilentlyContinue
           if (-not $iscc) { choco install innosetup -y --no-progress }
-          $path = if ($iscc) { $iscc.Source } else { "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $path /Qp "/DVersion=$v" "/DDist=$PWD\$st" installer\zrserve.iss
+          $path = if ($iscc) { $iscc.Source } else { "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" }
+          & $path /Qp "/DVersion=$v" "/DDist=$PWD/$st" installer/zrserve.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
-          Move-Item dist-setup\*.exe dist
+          Move-Item dist-setup/*.exe dist/
+
       - uses: actions/upload-artifact@v4
         with:
           name: zrserve-windows

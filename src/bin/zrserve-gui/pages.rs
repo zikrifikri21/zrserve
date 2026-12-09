@@ -546,7 +546,45 @@ fn services(ui: &mut Ui) {
     ui.log(&ui.app.report.log.clone());
 }
 
+fn project_folders(ui: &mut Ui) {
+    let idle = ui.app.idle();
+    ui.heading("Project folders");
+    ui.note(
+        "Every folder inside these becomes a site. The first one is used by Root and Quick App. Your files are not moved.",
+        11.0,
+        S400,
+    );
+    let roots = ui.app.info.roots.clone();
+    for (i, root) in roots.iter().enumerate() {
+        ui.note(&root.display().to_string(), 12.0, S700);
+        let folder = root.clone();
+        ui.button("Open folder", true, move |a| {
+            let result = extras::explorer(&folder);
+            a.report_error(result);
+        });
+        ui.button("Change", idle, move |a| {
+            a.command = Some(WindowCommand::PickFolder(Some(i)))
+        });
+        if i > 0 {
+            let mut reordered = roots.clone();
+            reordered[..=i].rotate_right(1);
+            ui.button("Make main", idle, move |a| a.save_roots(reordered.clone()));
+        }
+        let mut rest = roots.clone();
+        rest.remove(i);
+        ui.button("Remove", idle && !rest.is_empty(), move |a| a.save_roots(rest.clone()));
+    }
+    ui.newline();
+    ui.button("Add folder", idle, |a| {
+        a.command = Some(WindowCommand::PickFolder(None))
+    });
+    ui.note(&ui.app.feedback.clone(), 11.0, S500);
+}
+
 fn sites(ui: &mut Ui) {
+    project_folders(ui);
+    ui.gap(8.0);
+    ui.heading("Sites");
     ui.input(Field::Filter, 320.0, "Search sites");
     ui.gap(6.0);
     let filter = ui.app.value(Field::Filter).to_lowercase();
@@ -576,6 +614,7 @@ fn sites(ui: &mut Ui) {
         });
         ui.label(target.trim(), Font::Regular, 10.5, S400);
     }
+    ui.log(&ui.app.report.log.clone());
 }
 
 pub const PORTS: [(&str, &str); 7] = [

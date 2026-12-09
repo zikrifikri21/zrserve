@@ -303,6 +303,25 @@ const LOG: &[(&str, &str, &str)] = &[
 
 // (English, Indonesian, Japanese)
 const TABLE: &[(&str, &str, &str)] = &[
+    ("Project folders", "Folder proyek", "プロジェクトフォルダー"),
+    (
+        "Every folder inside these becomes a site. The first one is used by Root and Quick App. Your files are not moved.",
+        "Setiap folder di dalamnya menjadi satu situs. Folder pertama dipakai oleh Root dan Quick App. File Anda tidak dipindahkan.",
+        "この中の各フォルダーがサイトになります。最初のフォルダーは Root と Quick App で使われます。ファイルは移動しません。",
+    ),
+    ("Change", "Ganti", "変更"),
+    ("Make main", "Jadikan utama", "メインにする"),
+    ("Add folder", "Tambah folder", "フォルダーを追加"),
+    (
+        "Choose a project folder",
+        "Pilih folder proyek",
+        "プロジェクトフォルダーを選択",
+    ),
+    (
+        "That folder is already listed.",
+        "Folder itu sudah ada di daftar.",
+        "そのフォルダーはすでに登録されています。",
+    ),
     // judul dan beranda
     (
         "Local Development Environment",

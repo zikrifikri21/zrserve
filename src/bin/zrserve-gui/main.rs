@@ -28,8 +28,16 @@ use windows_sys::Win32::{
             GdipDisposeImage,
         },
     },
-    System::LibraryLoader::GetModuleHandleW,
-    UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    System::{
+        Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree},
+        LibraryLoader::GetModuleHandleW,
+    },
+    UI::{
+        HiDpi::*,
+        Input::KeyboardAndMouse::*,
+        Shell::{BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, SHBrowseForFolderW, SHGetPathFromIDListW},
+        WindowsAndMessaging::*,
+    },
 };
 use zrserve::desktop::{Prefs, changed_marker, cli, command, named, sibling, square_logo, win};
 use zrserve::{
@@ -99,6 +107,8 @@ enum WindowCommand {
     Minimize,
     Maximize,
     Close,
+    /// folder dialog: replace this project folder, or add one
+    PickFolder(Option<usize>),
 }
 
 type Action = Box<dyn Fn(&mut App)>;
@@ -451,6 +461,36 @@ impl App {
         self.versions.job = Some((kind, spawn(self.window, move || cli(&config, "gui-package.log", &args))));
     }
 
+    fn save_roots(&mut self, roots: Vec<PathBuf>) {
+        match extras::set_roots(&self.config, &roots) {
+            Ok(()) => {
+                self.info = Info::read(&self.config);
+                self.start_job(&["reload"]);
+            }
+            Err(e) => self.feedback = e,
+        }
+    }
+
+    fn picked_folder(&mut self, index: Option<usize>, folder: PathBuf) {
+        let mut roots = self.info.roots.clone();
+        let key = |p: &Path| {
+            p.display()
+                .to_string()
+                .replace('\\', "/")
+                .trim_end_matches('/')
+                .to_lowercase()
+        };
+        if roots.iter().any(|r| key(r) == key(&folder)) {
+            self.feedback = t("That folder is already listed.").into();
+            return;
+        }
+        match index.and_then(|i| roots.get_mut(i)) {
+            Some(slot) => *slot = folder,
+            None => roots.push(folder),
+        }
+        self.save_roots(roots);
+    }
+
     fn apply_format(&mut self) {
         match extras::set_format(&self.config, self.value(Field::Format).trim()) {
             Ok(()) => {
@@ -586,6 +626,12 @@ fn redraw(window: HWND) {
 /// Run the window command requested by an action, outside the state borrow.
 fn after(window: HWND) {
     let command = with(|s| s.app.command.take()).flatten();
+    // the dialog sends messages of its own, so it opens outside the state borrow
+    if let Some(WindowCommand::PickFolder(index)) = command
+        && let Some(folder) = pick_folder(window, t("Choose a project folder"))
+    {
+        with(|s| s.app.picked_folder(index, folder));
+    }
     // SAFETY: our own window handle
     unsafe {
         match command {
@@ -598,10 +644,36 @@ fn after(window: HWND) {
             Some(WindowCommand::Maximize) => {
                 ShowWindow(window, if IsZoomed(window) != 0 { SW_RESTORE } else { SW_MAXIMIZE });
             }
-            None => {}
+            Some(WindowCommand::PickFolder(_)) | None => {}
         }
     }
     redraw(window);
+}
+
+/// The Windows folder dialog; None when cancelled.
+// NOTE: paths are limited to MAX_PATH, IFileOpenDialog if longer ones are needed
+fn pick_folder(owner: HWND, title: &str) -> Option<PathBuf> {
+    let title = wide(title);
+    let mut name = [0u16; 260];
+    let mut path = [0u16; 260];
+    // SAFETY: both buffers hold MAX_PATH characters; the returned list is freed once
+    unsafe {
+        let info = BROWSEINFOW {
+            hwndOwner: owner,
+            pszDisplayName: name.as_mut_ptr(),
+            lpszTitle: title.as_ptr(),
+            ulFlags: BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE,
+            ..std::mem::zeroed()
+        };
+        let list = SHBrowseForFolderW(&info);
+        if list.is_null() {
+            return None;
+        }
+        let found = SHGetPathFromIDListW(list, path.as_mut_ptr());
+        CoTaskMemFree(list.cast());
+        let length = path.iter().position(|&c| c == 0)?;
+        (found != 0).then(|| String::from_utf16_lossy(&path[..length]).into())
+    }
 }
 
 fn activate(window: HWND, index: usize) {
@@ -1136,6 +1208,8 @@ fn main() {
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         Canvas::start();
+        // needed by the folder dialog
+        CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
         let instance = GetModuleHandleW(null());
         let class = wide(&named(win::WINDOW_CLASS));
         let definition = WNDCLASSW {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+### Added
+- Add, change, reorder and remove project folders on the Sites page
+
 ## 0.1.1
 
 - Fix: the Terminal button and Quick App console could close immediately

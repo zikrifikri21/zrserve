@@ -33,12 +33,37 @@ pub fn set_format(config: &Path, format: &str) -> Result<(), String> {
     fs::write(config, new.join("\n") + "\n").map_err(|e| e.to_string())
 }
 
+/// Replace `roots` (one line or several) in zrserve.toml without changing other lines.
+pub fn set_roots(config: &Path, roots: &[PathBuf]) -> Result<(), String> {
+    let text = fs::read_to_string(config).map_err(|e| e.to_string())?;
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| l.split('=').next().is_some_and(|k| k.trim() == "roots"))
+        .ok_or("roots is missing in zrserve.toml")?;
+    // the entry ends at the first line where it parses on its own
+    let end = (start..lines.len())
+        .find(|&end| lines[start..=end].join("\n").parse::<toml::Table>().is_ok())
+        .ok_or("roots in zrserve.toml cannot be read")?;
+    let list = roots
+        .iter()
+        .map(|r| toml::Value::String(r.display().to_string().replace('\\', "/")))
+        .collect();
+    let entry = format!("roots = {}", toml::Value::Array(list));
+    let mut new = lines[..start].to_vec();
+    new.push(&entry);
+    new.extend(&lines[end + 1..]);
+    fs::write(config, new.join("\n") + "\n").map_err(|e| e.to_string())
+}
+
 /// The parts of zrserve.toml the window needs.
 #[derive(Default)]
 pub struct Info {
     pub format: String,
     pub base: PathBuf,
     pub root: PathBuf,
+    /// every project folder; `root` is the first one
+    pub roots: Vec<PathBuf>,
     pub versions: toml::Table,
     pub https: bool,
     pub http: i64,
@@ -53,10 +78,18 @@ impl Info {
             .and_then(|s| s.parse().ok())
             .unwrap_or_default();
         let text = |v: Option<&toml::Value>| v.and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+        let roots: Vec<PathBuf> = t
+            .get("roots")
+            .and_then(|r| r.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(PathBuf::from))
+            .collect();
         Info {
             format: text(t.get("format")),
             base: text(t.get("base").or_else(|| t.get("laragon"))).into(),
-            root: text(t.get("roots").and_then(|r| r.as_array()).and_then(|r| r.first())).into(),
+            root: roots.first().cloned().unwrap_or_default(),
+            roots,
             https: t
                 .get("ports")
                 .and_then(|p| p.get("https"))
@@ -357,5 +390,24 @@ mod tests {
             "cmd /S /C \"npx create-next-app@latest a\""
         );
         assert!(command_for("https://wordpress.org/latest.tar.gz", "a").starts_with("curl.exe -fL"));
+    }
+}
+
+#[cfg(test)]
+mod roots_tests {
+    use super::*;
+
+    #[test]
+    fn roots_replaced_without_touching_other_lines() {
+        let file = std::env::temp_dir().join(format!("zrserve-roots-{}.toml", std::process::id()));
+        fs::write(&file, "# keep\nroots = [\n  \"C:/a]\", # old\n]\nbase = \"C:/b\"\n").unwrap();
+        set_roots(&file, &[PathBuf::from(r"D:\one"), PathBuf::from("D:/it's")]).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.starts_with("# keep\nroots = ") && text.ends_with("\nbase = \"C:/b\"\n") && !text.contains("old"));
+        assert_eq!(
+            Info::read(&file).roots,
+            [PathBuf::from("D:/one"), PathBuf::from("D:/it's")]
+        );
+        fs::remove_file(file).unwrap();
     }
 }

@@ -18,6 +18,21 @@ pub fn dir(config: &Config) -> PathBuf {
     config.state.join("ssl")
 }
 
+#[cfg(unix)]
+fn openssl(_config: &Config) -> Result<PathBuf> {
+    // Homebrew's OpenSSL 3 first; the LibreSSL that ships with macOS also works
+    [
+        "/opt/homebrew/opt/openssl@3/bin/openssl",
+        "/usr/local/opt/openssl@3/bin/openssl",
+        "/usr/bin/openssl",
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .find(|p| p.is_file())
+    .ok_or_else(|| "openssl was not found".into())
+}
+
+#[cfg(windows)]
 fn openssl(config: &Config) -> Result<PathBuf> {
     let bin = config.base.join("bin");
     let apache = fs::read_dir(bin.join("apache"))
@@ -177,17 +192,84 @@ fn thumbprint(config: &Config) -> Result<String> {
     Ok(hex.trim().replace(':', "").to_ascii_lowercase())
 }
 
-fn certutil(args: &[&str]) -> Result<bool> {
-    Ok(Command::new("certutil")
-        .arg("-user")
-        .args(args)
-        .output()?
+/// The user's trust store: Windows "Root" store or the macOS login keychain.
+#[cfg(windows)]
+mod store {
+    use super::*;
+
+    fn certutil(args: &[&str]) -> Result<bool> {
+        Ok(Command::new("certutil")
+            .arg("-user")
+            .args(args)
+            .output()?
+            .status
+            .success())
+    }
+
+    pub fn has(thumbprint: &str) -> bool {
+        certutil(&["-verifystore", "Root", thumbprint]).unwrap_or(false)
+    }
+
+    pub fn add(ca: &str) -> Result<bool> {
+        certutil(&["-addstore", "Root", ca])
+    }
+
+    pub fn remove(thumbprint: &str) -> Result<bool> {
+        certutil(&["-delstore", "Root", thumbprint])
+    }
+}
+
+#[cfg(unix)]
+mod store {
+    use super::*;
+
+    fn keychain() -> String {
+        format!(
+            "{}/Library/Keychains/login.keychain-db",
+            zrserve::platform::home().display()
+        )
+    }
+
+    fn security(args: &[&str]) -> Result<std::process::Output> {
+        Ok(Command::new("security").args(args).output()?)
+    }
+
+    pub fn has(thumbprint: &str) -> bool {
+        // the certificate is in the keychain AND marked as trusted
+        let listed = security(&["find-certificate", "-a", "-Z", "-c", CA_NAME, &keychain()]).is_ok_and(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .to_ascii_lowercase()
+                .contains(thumbprint)
+        });
+        listed
+            && security(&["dump-trust-settings"])
+                .is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).contains(CA_NAME))
+    }
+
+    pub fn add(ca: &str) -> Result<bool> {
+        Ok(
+            security(&["add-trusted-cert", "-r", "trustRoot", "-k", &keychain(), ca])?
+                .status
+                .success(),
+        )
+    }
+
+    pub fn remove(thumbprint: &str) -> Result<bool> {
+        // -t also removes the trust settings of that certificate
+        Ok(security(&[
+            "delete-certificate",
+            "-Z",
+            &thumbprint.to_ascii_uppercase(),
+            "-t",
+            &keychain(),
+        ])?
         .status
         .success())
+    }
 }
 
 pub fn is_trusted(config: &Config) -> bool {
-    thumbprint(config).is_ok_and(|t| certutil(&["-verifystore", "Root", &t]).unwrap_or(false))
+    thumbprint(config).is_ok_and(|t| store::has(&t))
 }
 
 /// Add the CA to the user's trust store. Windows shows its own confirmation dialog.
@@ -201,13 +283,16 @@ pub fn trust(config: &Config) -> Result<()> {
     // remove older zrserve CAs so they do not pile up
     let old = dir(config).join("ca.old");
     if old.is_file() {
-        certutil(&["-delstore", "Root", fs::read_to_string(&old)?.trim()])?;
+        store::remove(fs::read_to_string(&old)?.trim())?;
         fs::remove_file(old)?;
     }
     let _ = fs::remove_file(&marker);
+    #[cfg(windows)]
     println!("Windows will ask you to confirm; click Yes to trust \"{CA_NAME}\"");
+    #[cfg(unix)]
+    println!("macOS will ask for your password to trust \"{CA_NAME}\"");
     let ca = slash(&dir(config).join("ca.crt"));
-    if !certutil(&["-addstore", "Root", &ca])? || !is_trusted(config) {
+    if !store::add(&ca)? || !is_trusted(config) {
         return Err("certificate not added (cancelled?)".into());
     }
     fs::write(marker, thumbprint(config)?)?;
@@ -218,7 +303,7 @@ pub fn trust(config: &Config) -> Result<()> {
 pub fn untrust(config: &Config) -> Result<()> {
     let marker = dir(config).join("ca.trusted");
     let print = fs::read_to_string(&marker).or_else(|_| thumbprint(config))?;
-    if !certutil(&["-delstore", "Root", print.trim()])? {
+    if !store::remove(print.trim())? {
         return Err("certificate was not removed".into());
     }
     let _ = fs::remove_file(marker);

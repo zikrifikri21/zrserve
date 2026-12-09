@@ -6,7 +6,7 @@ use zrserve::desktop::logo_rgba;
 use zrserve::i18n::{is_japanese, t};
 
 /// Phosphor Icons v2.1.1 (MIT), see assets/phosphor/LICENSE.
-const PHOSPHOR: &[u8] = include_bytes!("../../../assets/phosphor/Phosphor.ttf");
+const PHOSPHOR: &[u8] = include_bytes!("../../../../assets/phosphor/Phosphor.ttf");
 
 // ARGB palette
 pub const BG: u32 = 0xFFFFFFFF;

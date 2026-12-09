@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, for-mac]
   pull_request:
 
 permissions:
@@ -18,3 +18,54 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - run: cargo build --release
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add clippy rustfmt
+      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --release
+
+      # Real Homebrew nginx and PHP: install, start, serve a PHP page, stop.
+      - name: End to end
+        run: |
+          set -eu
+          zr="$PWD/target/release/zrserve"
+          mkdir -p "$HOME/Sites/hello"
+          echo '<?php echo "hello from " . "php";' > "$HOME/Sites/hello/index.php"
+          "$zr" status
+          "$zr" install nginx latest
+          "$zr" install php latest
+          "$zr" list
+          "$zr" start
+          sleep 3
+          "$zr" status
+          curl -sS --resolve hello.test:8080:127.0.0.1 http://hello.test:8080/ | tee /dev/stderr | grep -q "hello from php"
+          "$zr" stop
+          "$zr" status
+
+      - name: Universal app
+        run: |
+          set -eu
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+          mkdir -p dist/bin
+          for exe in zrserve zrserve-gui; do
+            lipo -create -output "dist/bin/$exe" \
+              "target/aarch64-apple-darwin/release/$exe" "target/x86_64-apple-darwin/release/$exe"
+          done
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          scripts/macos-bundle.sh "$version" dist/bin dist
+          cp LICENSE README.md CHANGELOG.md dist/
+          cp assets/phosphor/LICENSE dist/LICENSE-Phosphor-Icons
+          (cd dist && zip -qry "zrserve-v$version-macos-universal.zip" zrserve.app LICENSE README.md CHANGELOG.md LICENSE-Phosphor-Icons)
+          lipo -info dist/zrserve.app/Contents/MacOS/zrserve-gui
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zrserve-macos-universal
+          path: dist/*.zip

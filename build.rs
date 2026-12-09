@@ -1,5 +1,9 @@
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    // build.rs runs on the build machine; the target decides
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
     // Common Controls 6: required for the placeholder text in the window's input boxes
     println!("cargo:rustc-link-arg-bin=zrserve-gui=/MANIFEST:EMBED");
     println!(

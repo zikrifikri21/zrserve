@@ -1,16 +1,19 @@
 //! Code shared by the window (zrserve-gui) and the tray process (zrserve-tray).
 
-use crate::{apps_file, config_path};
+use crate::{
+    apps_file, config_path,
+    platform::{Quiet, exe, local_time},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
     time::Duration,
 };
 
+#[cfg(windows)]
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub const LOGO: &[u8] = include_bytes!("../assets/logo.png");
 
@@ -77,13 +80,13 @@ pub fn cli(config: &Path, log: &str, args: &[String]) -> String {
         fs::create_dir_all(&state)?;
         let file = state.join(log);
         let out = fs::File::create(&file)?;
-        Command::new(sibling("zrserve.exe"))
+        Command::new(sibling(&exe("zrserve")))
             .args(args)
             .env("ZRSERVE_CONFIG", config)
             .stdin(Stdio::null())
             .stderr(out.try_clone()?)
             .stdout(out)
-            .creation_flags(CREATE_NO_WINDOW)
+            .quiet()
             .status()?;
         fs::read_to_string(file)
     };
@@ -97,13 +100,14 @@ pub fn sibling(exe: &str) -> PathBuf {
 /// Run one command; if writing hosts needs Administrator, ask through UAC.
 pub fn command(config: &Path, log: &str, args: &[String]) -> String {
     let mut out = cli(config, log, args);
-    if out.contains("sebagai Administrator") {
+    if out.contains("needs Administrator rights") {
         out += &elevate_hosts(config);
     }
     out
 }
 
 /// Write hosts behind a UAC prompt; only this step needs Administrator.
+#[cfg(windows)]
 fn elevate_hosts(config: &Path) -> String {
     let quote = |p: &Path| p.display().to_string().replace('\'', "''");
     let script = format!(
@@ -113,9 +117,30 @@ fn elevate_hosts(config: &Path) -> String {
     );
     let ok = Command::new("powershell")
         .args(["-NoProfile", "-Command", &script])
-        .creation_flags(CREATE_NO_WINDOW)
+        .quiet()
         .status()
         .is_ok_and(|s| s.success());
+    elevated(ok)
+}
+
+/// Write hosts behind the macOS password prompt.
+#[cfg(unix)]
+fn elevate_hosts(config: &Path) -> String {
+    let shell = |p: &Path| format!("'{}'", p.display().to_string().replace('\'', r"'\''"));
+    let command = format!("{} hosts {}", shell(&sibling("zrserve")), shell(config));
+    // inside an AppleScript string, backslash and double quote need a backslash
+    let script = format!(
+        "do shell script \"{}\" with administrator privileges",
+        command.replace('\\', r"\\").replace('"', "\\\"")
+    );
+    let ok = Command::new("osascript")
+        .args(["-e", &script])
+        .status()
+        .is_ok_and(|s| s.success());
+    elevated(ok)
+}
+
+fn elevated(ok: bool) -> String {
     if ok {
         "hosts updated (Administrator)".into()
     } else {
@@ -148,8 +173,8 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Prefs {
-            database: "heidisql".into(),
-            terminal: "cmd".into(),
+            database: if cfg!(windows) { "heidisql" } else { "tableplus" }.into(),
+            terminal: if cfg!(windows) { "cmd" } else { "terminal" }.into(),
             start_services: false,
             close_to_tray: true,
             language: "en".into(),
@@ -184,11 +209,11 @@ pub fn scheduler(config: &Path, skip_current_minute: bool) {
     let config = config.to_owned();
     thread::spawn(move || {
         let mut last = skip_current_minute.then(|| {
-            let [.., day, hour, minute, _, _] = win::local_time().map(u32::from);
+            let [_, _, day, hour, minute] = local_time();
             (day, hour, minute)
         });
         loop {
-            let [_, month, weekday, day, hour, minute, ..] = win::local_time().map(u32::from);
+            let [month, weekday, day, hour, minute] = local_time();
             if last != Some((day, hour, minute)) {
                 last = Some((day, hour, minute));
                 for job in apps_file::load(&config).unwrap_or_default().job {
@@ -212,6 +237,7 @@ pub fn scheduler(config: &Path, skip_current_minute: bool) {
 
 // ---------- Windows ----------
 
+#[cfg(windows)]
 pub mod win {
     type Handle = isize;
     #[link(name = "user32")]

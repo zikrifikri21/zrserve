@@ -2,12 +2,19 @@
 //! Downloads and extraction use the curl.exe, tar.exe and certutil.exe shipped with Windows.
 
 use crate::{Config, Result, services, sites::slash};
+#[cfg(windows)]
 use serde_json::Value;
 use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
 };
+use zrserve::platform::exe;
+
+#[cfg(unix)]
+mod brew;
+#[cfg(unix)]
+pub use brew::{available, extract, install, set_default};
 
 pub struct Tool {
     pub name: &'static str,
@@ -16,6 +23,7 @@ pub struct Tool {
     /// file that must exist for a folder to count as a valid installation
     probe: &'static str,
     /// folder name prefix, for directories shared by two tools (java and maven)
+    #[cfg_attr(unix, allow(dead_code))] // only used to write the Windows PATH
     prefix: &'static str,
     /// subfolder added to PATH
     path: &'static [&'static str],
@@ -40,6 +48,25 @@ const fn tool(
     }
 }
 
+#[cfg(unix)]
+const TOOLS: &[Tool] = &[
+    tool("nginx", "nginx", "bin/nginx", "", &["bin"], Some("nginx")),
+    tool("php", "php", "bin/php-cgi", "", &["bin"], Some("php")),
+    tool("mysql", "mysql", "bin/mysqld", "", &["bin"], Some("mysql")),
+    tool(
+        "postgresql",
+        "postgresql",
+        "bin/postgres",
+        "",
+        &["bin"],
+        Some("postgresql"),
+    ),
+    tool("mailpit", "mailpit", "bin/mailpit", "", &["bin"], Some("mailpit")),
+    // Rust is managed by rustup (toolchains live in ~/.rustup), not by a folder in bin
+    tool("rust", "rust", "", "", &[], None),
+];
+
+#[cfg(windows)]
 const TOOLS: &[Tool] = &[
     tool("nginx", "nginx", "nginx.exe", "", &[""], Some("nginx")),
     tool("php", "php", "php-cgi.exe", "", &[""], Some("php")),
@@ -120,12 +147,31 @@ fn rustup_run(args: &[&str]) -> Result<()> {
     }
 }
 
+fn install_rust(version: &str) -> Result<()> {
+    if !valid_version(version) && !matches!(version, "stable" | "beta" | "nightly") {
+        return Err(format!("enter a version number, stable, beta or nightly: {version}").into());
+    }
+    println!("rustup is installing {version}");
+    rustup_run(&[
+        "toolchain",
+        "install",
+        version,
+        "--profile",
+        "minimal",
+        "--component",
+        "clippy,rustfmt",
+        "--no-self-update",
+    ])
+}
+
 fn installed(config: &Config, tool: &Tool) -> Vec<String> {
     if tool.name == "rust" {
         return rustup(&["toolchain", "list"])
             .map(|o| toolchains(&String::from_utf8_lossy(&o.stdout)))
             .unwrap_or_default();
     }
+    #[cfg(unix)]
+    brew::sync(tool, &home(config, tool));
     let mut names: Vec<String> = fs::read_dir(home(config, tool))
         .into_iter()
         .flatten()
@@ -189,11 +235,13 @@ pub fn list(config: &Config, only: Option<&str>) -> Result<()> {
 
 // ---------- official sources ----------
 
+#[cfg(windows)]
 fn system(exe: &str) -> PathBuf {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     PathBuf::from(root).join("System32").join(exe)
 }
 
+#[cfg(windows)]
 fn curl(extra: &[&str], url: &str) -> Result<Vec<u8>> {
     let out = Command::new(system("curl.exe"))
         .args([
@@ -214,10 +262,12 @@ fn curl(extra: &[&str], url: &str) -> Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
+#[cfg(windows)]
 fn text(url: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&curl(&["--max-time", "60"], url)?).into_owned())
 }
 
+#[cfg(windows)]
 fn json(url: &str) -> Result<Value> {
     Ok(serde_json::from_str(&text(url)?)?)
 }
@@ -234,6 +284,7 @@ fn numbers(v: &str) -> Vec<u32> {
 }
 
 /// Newest first, one entry per group (the first `depth` numbers).
+#[cfg(windows)]
 fn latest_per(mut versions: Vec<String>, depth: usize) -> Vec<String> {
     versions.retain(|v| valid_version(v));
     versions.sort_by_key(|v| std::cmp::Reverse(numbers(v)));
@@ -242,6 +293,7 @@ fn latest_per(mut versions: Vec<String>, depth: usize) -> Vec<String> {
 }
 
 /// Every `<before>X<after>` fragment in a page.
+#[cfg(windows)]
 fn between(page: &str, before: &str, after: &str) -> Vec<String> {
     page.split(before)
         .skip(1)
@@ -249,6 +301,7 @@ fn between(page: &str, before: &str, after: &str) -> Vec<String> {
         .collect()
 }
 
+#[cfg(windows)]
 pub fn available(tool: &str) -> Result<()> {
     let strings = |v: &Value, f: &dyn Fn(&Value) -> Option<String>| -> Vec<String> {
         v.as_array().into_iter().flatten().filter_map(f).collect()
@@ -375,12 +428,14 @@ pub fn available(tool: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 struct Download {
     urls: Vec<String>,
     /// (algorithm, value or URL of the checksum file)
     checksum: Option<(&'static str, String)>,
 }
 
+#[cfg(windows)]
 fn source(tool: &str, v: &str) -> Result<Download> {
     if !valid_version(v) {
         return Err(format!("a version may only contain digits and dots: {v}").into());
@@ -481,6 +536,7 @@ fn source(tool: &str, v: &str) -> Result<Download> {
     })
 }
 
+#[cfg(windows)]
 fn hash(file: &Path, algorithm: &str) -> Result<String> {
     let out = Command::new(system("certutil.exe"))
         .arg("-hashfile")
@@ -495,23 +551,11 @@ fn hash(file: &Path, algorithm: &str) -> Result<String> {
     Ok(line.to_ascii_lowercase())
 }
 
+#[cfg(windows)]
 pub fn install(config: &Config, name: &str, version: &str) -> Result<()> {
     let tool = find(name)?;
     if name == "rust" {
-        if !valid_version(version) && !matches!(version, "stable" | "beta" | "nightly") {
-            return Err(format!("enter a version number, stable, beta or nightly: {version}").into());
-        }
-        println!("rustup is installing {version}");
-        return rustup_run(&[
-            "toolchain",
-            "install",
-            version,
-            "--profile",
-            "minimal",
-            "--component",
-            "clippy,rustfmt",
-            "--no-self-update",
-        ]);
+        return install_rust(version);
     }
     let download = source(name, version)?;
     let dir = home(config, tool);
@@ -568,6 +612,7 @@ pub fn install(config: &Config, name: &str, version: &str) -> Result<()> {
 
 // ---------- extraction ----------
 
+#[cfg(windows)]
 pub fn extract(config: &Config, name: &str, file: &str) -> Result<()> {
     let tool = find(name)?;
     if Path::new(file).file_name().and_then(|f| f.to_str()) != Some(file) {
@@ -620,6 +665,7 @@ pub fn extract(config: &Config, name: &str, file: &str) -> Result<()> {
 }
 
 /// Official PHP and MySQL zips ship without a settings file.
+#[cfg(windows)]
 fn prepare(name: &str, folder: &Path) -> Result<()> {
     if name == "php" && !folder.join("php.ini").exists() {
         let mut ini = fs::read_to_string(folder.join("php.ini-development"))?;
@@ -713,12 +759,12 @@ fn data_dir(config: &Config, name: &str, folder: &str) -> Result<PathBuf> {
         println!("creating a new data folder: {}", slash(&dir));
         fs::create_dir_all(dir.parent().ok_or("data folder has no parent")?)?;
         let status = if name == "mysql" {
-            Command::new(bin.join("mysqld.exe"))
+            Command::new(bin.join(exe("mysqld")))
                 .args(["--no-defaults", "--initialize-insecure"])
                 .arg(format!("--datadir={}", slash(&dir)))
                 .status()?
         } else {
-            Command::new(bin.join("initdb.exe"))
+            Command::new(bin.join(exe("initdb")))
                 .arg("-D")
                 .arg(&dir)
                 .args(["-U", "postgres", "-A", "trust", "-E", "UTF8"])
@@ -770,6 +816,7 @@ pub fn select_first(config: &Config, path: &Path, name: &str) -> Result<()> {
 
 // ---------- Windows default ----------
 
+#[cfg(windows)]
 fn normal(path: &str) -> String {
     let mut p = path.replace('\\', "/").to_ascii_lowercase();
     while p.contains("//") {
@@ -779,6 +826,7 @@ fn normal(path: &str) -> String {
 }
 
 /// Replace this tool's PATH entries; other entries and their order are kept.
+#[cfg(windows)]
 fn rewrite_path(old: &str, owned_prefix: &str, new: &[String]) -> String {
     let prefix = normal(owned_prefix);
     let mine = |e: &str| normal(e).starts_with(&prefix);
@@ -789,6 +837,7 @@ fn rewrite_path(old: &str, owned_prefix: &str, new: &[String]) -> String {
     out.join(";")
 }
 
+#[cfg(windows)]
 fn powershell(script: &str, env: &[(&str, &str)]) -> Result<String> {
     let out = Command::new("powershell")
         .args(["-NoProfile", "-Command", script])
@@ -801,6 +850,7 @@ fn powershell(script: &str, env: &[(&str, &str)]) -> Result<String> {
 }
 
 /// Write the user's PATH (and JAVA_HOME). The previous value is backed up.
+#[cfg(windows)]
 pub fn set_default(config: &Config, name: &str) -> Result<()> {
     let tool = find(name)?;
     let folder = config.versions.get(name).ok_or(format!("[use] {name} is not set"))?;
@@ -867,6 +917,7 @@ mod tests {
         assert!(set_key("a = 1\n", "use", "php", "v").ends_with("[use]\nphp = \"v\"\n"));
     }
 
+    #[cfg(windows)]
     #[test]
     fn path_rewrite_keeps_other_entries() {
         let old = r"C:\x;D:\l\bin\java\jdk-21\\bin;D:\l\bin\java\apache-maven-3\bin;%Y%\z";
@@ -888,11 +939,16 @@ mod tests {
         assert!(toolchains("no installed toolchains\n").is_empty());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn newest_per_series() {
+        let v = ["1.2.3", "1.10.0", "1.2.9", "2.0-rc1"].map(String::from).to_vec();
+        assert_eq!(latest_per(v, 2), ["1.10.0", "1.2.9"]);
+    }
+
     #[test]
     fn versions_and_series() {
         assert!(valid_version("8.4.1") && !valid_version("8.4/../x") && !valid_version(""));
-        let v = ["1.2.3", "1.10.0", "1.2.9", "2.0-rc1"].map(String::from).to_vec();
-        assert_eq!(latest_per(v, 2), ["1.10.0", "1.2.9"]);
         assert_eq!(series("mysql", "mysql-8.0.30-winx64").unwrap(), "8");
         assert_eq!(series("mysql", "mysql-8.4.2-winx64").unwrap(), "8.4");
         assert_eq!(series("postgresql", "postgresql-16.3-1").unwrap(), "16");

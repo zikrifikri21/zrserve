@@ -4,15 +4,13 @@ use crate::{Config, Result, sites, ssl};
 use std::{
     fs,
     net::{SocketAddr, TcpStream},
-    os::windows::process::CommandExt,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Command, Stdio},
     thread::sleep,
     time::{Duration, Instant},
 };
 
-const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use zrserve::platform::{Quiet, exe, kill_tree, pick, process_path, same_file};
 
 struct Service {
     name: String,
@@ -34,16 +32,22 @@ fn services(config: &Config) -> Result<Vec<Service>> {
             })
         };
         match kind.as_str() {
-            "nginx" => add("nginx", p.http, exe_in("nginx", "nginx.exe")),
+            "nginx" => add("nginx", p.http, exe_in("nginx", pick("nginx.exe", "bin/nginx"))),
             "php" => {
-                let exe = exe_in("php", "php-cgi.exe");
+                let cgi = exe_in("php", pick("php-cgi.exe", "bin/php-cgi"));
                 for i in 0..p.php_workers {
-                    add(&format!("php-{i}"), p.php + i, exe.clone());
+                    add(&format!("php-{i}"), p.php + i, cgi.clone());
                 }
             }
-            "mysql" => add("mysql", p.mysql, exe_in("mysql", "bin/mysqld.exe")),
-            "postgresql" => add("postgresql", p.postgresql, exe_in("postgresql", "bin/postgres.exe")),
-            "mailpit" => add("mailpit", p.mailpit, config.base.join("bin/mailpit/mailpit.exe")),
+            "mysql" => add("mysql", p.mysql, exe_in("mysql", &format!("bin/{}", exe("mysqld")))),
+            "postgresql" => add(
+                "postgresql",
+                p.postgresql,
+                exe_in("postgresql", &format!("bin/{}", exe("postgres"))),
+            ),
+            // on Windows Mailpit is a loose folder in bin/, on macOS a Homebrew tool like the others
+            "mailpit" if cfg!(windows) => add("mailpit", p.mailpit, config.base.join("bin/mailpit/mailpit.exe")),
+            "mailpit" => add("mailpit", p.mailpit, exe_in("mailpit", "bin/mailpit")),
             other => return Err(format!("unknown service: {other}").into()),
         }
     }
@@ -88,10 +92,6 @@ fn pid_file(config: &Config, name: &str) -> PathBuf {
     config.state.join("run").join(format!("{name}.pid"))
 }
 
-fn same_path(a: &str, b: &Path) -> bool {
-    a.replace('\\', "/").eq_ignore_ascii_case(&sites::slash(b))
-}
-
 /// PID of a live process we own. The exe path is compared because Windows reuses PIDs.
 fn ours(config: &Config, s: &Service) -> Option<u32> {
     // without an exe there is nothing to compare against
@@ -103,16 +103,8 @@ fn ours(config: &Config, s: &Service) -> Option<u32> {
         .trim()
         .parse()
         .ok()?;
-    // NOTE: one PowerShell process per service; use the Windows API if it feels slow
-    let out = Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-Command",
-            &format!("(Get-Process -Id {pid} -ErrorAction SilentlyContinue).Path"),
-        ])
-        .output()
-        .ok()?;
-    same_path(String::from_utf8_lossy(&out.stdout).trim(), &s.exe).then_some(pid)
+    // NOTE: one child process per check; use the system API if it feels slow
+    same_file(&process_path(pid)?, &s.exe).then_some(pid)
 }
 
 fn log(config: &Config, name: &str) -> PathBuf {
@@ -126,12 +118,12 @@ fn detached(config: &Config, s: &Service) -> Result<Command> {
         .stdin(Stdio::null())
         .stderr(out.try_clone()?)
         .stdout(out)
-        .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+        .detached();
     Ok(command)
 }
 
 fn nginx(config: &Config) -> Result<Command> {
-    let mut command = Command::new(config.bin("nginx")?.join("nginx.exe"));
+    let mut command = Command::new(config.bin("nginx")?.join(pick("nginx.exe", "bin/nginx")));
     let prefix = format!("{}/", sites::slash(&config.state.join("nginx")));
     command.args(["-p", &prefix, "-c", "conf/nginx.conf"]);
     Ok(command)
@@ -164,21 +156,31 @@ fn launch(config: &Config, s: &Service) -> Result<u32> {
             let prefix = nginx(config)?.get_args().map(|a| a.to_owned()).collect::<Vec<_>>();
             detached(config, s)?.args(prefix).spawn()?
         }
-        "mysql" => detached(config, s)?
-            // --defaults-file must be the first argument
-            .arg(format!(
-                "--defaults-file={}",
-                sites::slash(&config.bin("mysql")?.join("my.ini"))
-            ))
-            .arg(format!("--datadir={}", sites::slash(data_dir(config, "mysql")?)))
-            .arg(format!("--port={}", p.mysql))
-            .arg("--bind-address=127.0.0.1")
-            .arg("--console")
-            .spawn()?,
+        "mysql" => {
+            let mut command = detached(config, s)?;
+            if cfg!(windows) {
+                // --defaults-file must be the first argument
+                command.arg(format!(
+                    "--defaults-file={}",
+                    sites::slash(&config.bin("mysql")?.join("my.ini"))
+                ));
+            } else {
+                // a short socket path (macOS limits them to 104 characters) that does not clash with another MySQL
+                command
+                    .args(["--no-defaults", "--max_allowed_packet=512M", "--mysqlx=OFF"])
+                    .arg(format!("--socket=/tmp/zrserve-mysql-{}.sock", p.mysql));
+            }
+            command
+                .arg(format!("--datadir={}", sites::slash(data_dir(config, "mysql")?)))
+                .arg(format!("--port={}", p.mysql))
+                .arg("--bind-address=127.0.0.1")
+                .arg("--console")
+                .spawn()?
+        }
         "postgresql" => {
-            // through pg_ctl: postgres.exe refuses to run directly as Administrator
+            // through pg_ctl: postgres refuses to run directly as Administrator or root
             let data = data_dir(config, "postgresql")?;
-            let status = Command::new(s.exe.with_file_name("pg_ctl.exe"))
+            let status = Command::new(s.exe.with_file_name(exe("pg_ctl")))
                 .arg("start")
                 .arg("-D")
                 .arg(data)
@@ -188,7 +190,7 @@ fn launch(config: &Config, s: &Service) -> Result<u32> {
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .creation_flags(CREATE_NO_WINDOW)
+                .quiet()
                 .status()?;
             if !status.success() {
                 return Err("pg_ctl failed".into());
@@ -228,7 +230,20 @@ fn generate(config: &Config) -> Result<Vec<sites::Site>> {
         },
     };
     if certs.is_some() && !ssl::is_trusted(config) {
-        println!("note: Windows does not trust the HTTPS certificate yet (Preferences > Trust HTTPS certificate)");
+        if cfg!(windows) {
+            println!("note: Windows does not trust the HTTPS certificate yet (Preferences > Trust HTTPS certificate)");
+        } else {
+            println!("note: macOS does not trust the HTTPS certificate yet (Preferences > Trust HTTPS certificate)");
+        }
+    }
+    if cfg!(not(windows)) {
+        // the Nginx that ships with Homebrew keeps these two files outside the program folder
+        let conf = prefix.join("conf");
+        fs::write(conf.join("mime.types"), include_str!("../assets/nginx/mime.types"))?;
+        fs::write(
+            conf.join("fastcgi_params"),
+            include_str!("../assets/nginx/fastcgi_params"),
+        )?;
     }
     let conf = sites::nginx_conf(config, &found, &config.bin("nginx")?, certs.as_deref());
     fs::write(prefix.join("conf/nginx.conf"), conf)?;
@@ -313,23 +328,19 @@ fn shutdown(config: &Config, s: &Service, pid: u32) -> Result<()> {
         }
         // mysqladmin reads the root password from the MYSQL_PWD variable
         "mysql" => {
-            let mut c = Command::new(s.exe.with_file_name("mysqladmin.exe"));
+            let mut c = Command::new(s.exe.with_file_name(exe("mysqladmin")));
             c.args(["--no-defaults", "--protocol=tcp", "-h127.0.0.1", "-uroot"])
                 .arg(format!("-P{}", s.port))
                 .arg("shutdown");
             c
         }
         "postgresql" => {
-            let mut c = Command::new(s.exe.with_file_name("pg_ctl.exe"));
+            let mut c = Command::new(s.exe.with_file_name(exe("pg_ctl")));
             c.args(["stop", "-m", "fast", "-D"])
                 .arg(data_dir(config, "postgresql")?);
             c
         }
-        _ => {
-            let mut c = Command::new("taskkill");
-            c.args(["/PID", &pid.to_string(), "/T", "/F"]);
-            c
-        }
+        _ => kill_tree(pid),
     };
     let out = command.output()?;
     if !out.status.success() {

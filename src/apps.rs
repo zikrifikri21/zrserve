@@ -3,26 +3,13 @@
 use crate::{Config, Result, apps_file, packages};
 use std::{
     fs,
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
-
-const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use zrserve::platform::{Quiet, kill_tree, process_started as started};
 
 fn pid_file(config: &Config, name: &str) -> PathBuf {
     config.state.join("run").join(format!("app-{name}.pid"))
-}
-
-/// Process start time; together with the PID it identifies a process even if the PID is reused.
-fn started(pid: u32) -> Option<String> {
-    let script = format!("(Get-Process -Id {pid} -ErrorAction SilentlyContinue).StartTime.Ticks");
-    let out = Command::new("powershell")
-        .args(["-NoProfile", "-Command", &script])
-        .output()
-        .ok()?;
-    Some(String::from_utf8_lossy(&out.stdout).trim().to_owned()).filter(|t| !t.is_empty())
 }
 
 fn running(config: &Config, name: &str) -> Option<u32> {
@@ -45,10 +32,8 @@ fn shell(config: &Config, dir: &str, line: &str, log: &Path, append: bool) -> Re
         .open(log)?;
     let mut path = packages::tool_path(config);
     path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
-    let mut command = Command::new("cmd");
+    let mut command = shell_command(line);
     command
-        // raw_arg: quotes in the user's command are passed through untouched
-        .raw_arg(format!("/S /C \"{line}\""))
         .current_dir(dir)
         .env("PATH", std::env::join_paths(path)?)
         .stdin(Stdio::null())
@@ -58,6 +43,22 @@ fn shell(config: &Config, dir: &str, line: &str, log: &Path, append: bool) -> Re
         command.env("RUSTUP_TOOLCHAIN", toolchain);
     }
     Ok(command)
+}
+
+#[cfg(windows)]
+fn shell_command(line: &str) -> Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = Command::new("cmd");
+    // raw_arg: quotes in the user's command are passed through untouched
+    command.raw_arg(format!("/S /C \"{line}\""));
+    command
+}
+
+#[cfg(unix)]
+fn shell_command(line: &str) -> Command {
+    let mut command = Command::new("/bin/sh");
+    command.arg("-c").arg(line);
+    command
 }
 
 fn log(config: &Config, name: &str) -> PathBuf {
@@ -80,7 +81,7 @@ pub fn start(config: &Config, file: &Path, name: &str) -> Result<()> {
     }
     fs::create_dir_all(config.state.join("run"))?;
     let child = shell(config, &app.dir, &app.command, &log(config, name), false)?
-        .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+        .detached()
         .spawn()?;
     let ticks = started(child.id()).ok_or(format!("{name} stopped immediately, see the log"))?;
     fs::write(pid_file(config, name), format!("{} {ticks}", child.id()))?;
@@ -90,10 +91,8 @@ pub fn start(config: &Config, file: &Path, name: &str) -> Result<()> {
 
 pub fn stop(config: &Config, name: &str) -> Result<()> {
     if let Some(pid) = running(config, name) {
-        // /T: cmd and all of its children
-        let out = Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .output()?;
+        // the shell and all of its children
+        let out = kill_tree(pid).output()?;
         if !out.status.success() {
             return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned().into());
         }
@@ -148,9 +147,7 @@ pub fn job(config: &Config, file: &Path, name: &str) -> Result<()> {
     let file = config.state.join("logs").join(format!("job-{name}.log"));
     // NOTE: the log is dropped past 1 MB; rotate it if history ever matters
     let big = fs::metadata(&file).is_ok_and(|m| m.len() > 1_000_000);
-    let status = shell(config, &job.dir, &job.command, &file, !big)?
-        .creation_flags(CREATE_NO_WINDOW)
-        .status()?;
+    let status = shell(config, &job.dir, &job.command, &file, !big)?.quiet().status()?;
     println!("{name}: finished ({status})");
     Ok(())
 }

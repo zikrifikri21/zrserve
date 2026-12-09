@@ -4,11 +4,11 @@
 
 <h1 align="center">zrserve</h1>
 
-A small, native local development environment for Windows: Nginx, PHP, MySQL, PostgreSQL and Mailpit,
+A small, native local development environment for Windows and macOS: Nginx, PHP, MySQL, PostgreSQL and Mailpit,
 with per-project domains, local HTTPS, version management, cron jobs and project templates.
 
-- **Light.** The window is drawn with Win32 and GDI+ (about 6 MB of private memory); the tray process about 1 MB.
-- **Portable.** Three executables and a folder. No installer, no background service.
+- **Light.** On Windows the window is drawn with Win32 and GDI+ (about 6 MB of private memory); the tray process about 1 MB.
+- **Portable.** A few executables and a folder. No installer, no background service.
 - **Careful.** It binds to `127.0.0.1` only and stops only the processes it started.
 - **Languages:** English, Bahasa Indonesia, 日本語.
 
@@ -17,7 +17,7 @@ with per-project domains, local HTTPS, version management, cron jobs and project
 - Windows 10 or 11, x64
 - [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (needed by PHP and MySQL)
 
-macOS and Linux are not supported yet.
+macOS (11 or newer, Apple Silicon or Intel) is described in [macOS](#macos). Linux is not supported.
 
 ## Getting started
 
@@ -29,15 +29,36 @@ macOS and Linux are not supported yet.
 
 Writing the Windows hosts file needs Administrator rights; the window asks through a UAC prompt for that step only.
 
+## macOS
+
+macOS uses [Homebrew](https://brew.sh) as its package source instead of downloading zips.
+
+1. Download `zrserve-v<version>-macos-universal.zip`, unpack it and drag `zrserve.app` to Applications.
+   The app is not notarised: the first time, right-click it and choose **Open**, or run
+   `xattr -dr com.apple.quarantine /Applications/zrserve.app`.
+2. Open **Versions** and install Nginx and PHP (and MySQL, PostgreSQL, Mailpit if you need them). This runs
+   `brew install` and links the result into zrserve's `bin` folder.
+3. Put projects in `~/Sites`, then click **Start All**. Every folder is served as `http://<folder>.test:8080`.
+
+Notes:
+
+- Settings and state live in `~/Library/Application Support/zrserve`. The command line tool is inside the app:
+  `/Applications/zrserve.app/Contents/MacOS/zrserve`.
+- The default HTTP port is 8080, because ports below 1024 need administrator rights on macOS.
+- Writing `/etc/hosts` asks for your password; trusting the HTTPS certificate asks for it too (login keychain).
+  Firefox keeps its own certificate list.
+- There is no tray icon: cron jobs run while the window is open. Java, Node.js, Gradle, Maven, Bun and Python are
+  not managed on macOS; use Homebrew for those. Rust is still handled by rustup.
+
 ## Features
 
 | Area | What you get |
 |---|---|
 | Sites | One domain per folder, custom pattern such as `{name}.test`, per-site proxy and host overrides |
-| Versions | PHP, MySQL, PostgreSQL, Nginx, Java, Maven, Gradle, Node.js, Bun, Rust (through rustup), Python |
-| HTTPS | A local certificate authority restricted to your local domains (needs `openssl.exe`) |
+| Versions | PHP, MySQL, PostgreSQL, Nginx, Java, Maven, Gradle, Node.js, Bun, Rust (through rustup), Python (Windows); Nginx, PHP, MySQL, PostgreSQL, Mailpit, Rust (macOS, through Homebrew) |
+| HTTPS | A local certificate authority restricted to your local domains (needs OpenSSL; macOS has it built in) |
 | Automation | Long-running apps, cron jobs, start with Windows |
-| Terminal | Command Prompt, Windows Terminal, PowerShell, Git Bash, Cmder, WezTerm, Alacritty or any other program |
+| Terminal | Windows: Command Prompt, Windows Terminal, PowerShell, Git Bash, Cmder, WezTerm, Alacritty or any other program. macOS: Terminal, iTerm, Warp, Ghostty or any app |
 | Quick App | Blank, WordPress, Laravel, Next.js, Symfony, CakePHP; extend with `usr/sites.conf` |
 
 ## Command line

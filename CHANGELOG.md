@@ -3,7 +3,12 @@
 ## 0.2.0
 
 ### Added
+- macOS version (Apple Silicon and Intel): native window, command line tool, Homebrew as package source,
+  `/etc/hosts` and keychain handling, `.app` bundle
 - Add, change, reorder and remove project folders on the Sites page
+
+### Fixed
+- Writing the hosts file no longer skips the administrator prompt after the English messages change
 
 ## 0.1.1
 

@@ -1,5 +1,4 @@
 //! Small resident process: tray icon and cron. The window only runs while it is open.
-#![windows_subsystem = "windows"]
 
 use std::{
     fs,
@@ -93,7 +92,7 @@ fn tray(config: &Path, table: &toml::Table) -> Result<TrayIcon, Box<dyn std::err
     Ok(builder.build()?)
 }
 
-fn main() {
+pub fn main() {
     let config = std::path::absolute(config_path::find()).unwrap_or_default();
     // called by the Quick App script once the project exists
     if std::env::args().any(|a| a == "--reload") {

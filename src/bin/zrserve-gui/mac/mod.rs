@@ -20,12 +20,14 @@ use zrserve::{
 };
 
 /// Tools shown on the Versions page: (tool, label, formula name used in the hint).
-const TOOLS: [(&str, &str); 6] = [
+const TOOLS: [(&str, &str); 8] = [
     ("nginx", "Nginx"),
     ("php", "PHP"),
     ("mysql", "MySQL"),
     ("postgresql", "PostgreSQL"),
     ("mailpit", "Mailpit"),
+    ("python", "Python"),
+    ("kotlin", "Kotlin"),
     ("rust", "Rust"),
 ];
 

@@ -53,7 +53,7 @@ Notes:
 - The default HTTP port is 8080, because ports below 1024 need administrator rights on macOS.
 - Writing `/etc/hosts` asks for your password; trusting the HTTPS certificate asks for it too (login keychain).
   Firefox keeps its own certificate list.
-- There is no tray icon: cron jobs run while the window is open. Java, Node.js, Gradle, Maven, Bun and Python are
+- There is no tray icon: cron jobs run while the window is open. Java, Node.js, Gradle, Maven and Bun are
   not managed on macOS; use Homebrew for those. Rust is still handled by rustup.
 
 ## Features
@@ -61,7 +61,7 @@ Notes:
 | Area | What you get |
 |---|---|
 | Sites | One domain per folder, custom pattern such as `{name}.test`, per-site proxy and host overrides |
-| Versions | PHP, MySQL, PostgreSQL, Nginx, Java, Maven, Gradle, Node.js, Bun, Rust (through rustup), Python (Windows); Nginx, PHP, MySQL, PostgreSQL, Mailpit, Rust (macOS, through Homebrew) |
+| Versions | PHP, MySQL, PostgreSQL, Nginx, Java, Maven, Gradle, Node.js, Bun, Python, Kotlin, Rust (through rustup, installed for you if missing); Nginx, PHP, MySQL, PostgreSQL, Mailpit, Python, Kotlin, Rust (macOS, through Homebrew and rustup) |
 | HTTPS | A local certificate authority restricted to your local domains (needs OpenSSL; macOS has it built in) |
 | Automation | Long-running apps, cron jobs, start with Windows |
 | Terminal | Windows: Command Prompt, Windows Terminal, PowerShell, Git Bash, Cmder, WezTerm, Alacritty or any other program. macOS: Terminal, iTerm, Warp, Ghostty or any app |
@@ -95,7 +95,7 @@ cargo test
 ## Known limitations
 
 - Nginx, MySQL and PostgreSQL downloads are verified by HTTPS only; their sources publish no usable checksum.
-- HeidiSQL, Mailpit, Composer and OpenSSL are not downloaded by zrserve; place them in `bin/` yourself.
+- HeidiSQL, Mailpit and OpenSSL are not downloaded by zrserve; place them in `bin/` yourself. Composer comes with PHP.
 - The window has no screen reader support.
 
 ## License

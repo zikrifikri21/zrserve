@@ -496,11 +496,6 @@ const TABLE: &[(&str, &str, &str)] = &[
         "versi persis, mis. 8.4.3",
         "正確なバージョン 例: 8.4.3",
     ),
-    (
-        "Python: download manually, then extract it into this folder.",
-        "Python: unduh manual, lalu ekstrak ke folder ini.",
-        "Python は手動でダウンロードし、このフォルダーに展開してください。",
-    ),
     ("Downloading… {} MB", "Mengunduh… {} MB", "ダウンロード中… {} MB"),
     (
         "Asking the official site…",

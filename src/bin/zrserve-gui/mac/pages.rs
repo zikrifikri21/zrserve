@@ -515,14 +515,14 @@ fn versions(app: &mut App, ui: &mut egui::Ui) {
         if button(ui, "Rescan", true) {
             app.refresh_installed();
         }
-        if button(ui, "Show online versions", free && tool != "rust") {
+        if button(ui, "Show online versions", free) {
             app.package_job("online", &["available", tool]);
         }
     });
     ui.horizontal(|ui| {
         let hint = match tool {
             "rust" => "stable or e.g. 1.90.0",
-            "nginx" | "mailpit" => "latest",
+            "nginx" | "mailpit" | "kotlin" => "latest",
             _ => "series, e.g. 8.4",
         };
         input(ui, &mut app.fields.version, 190.0, hint);

@@ -44,6 +44,7 @@ pub fn env_script(info: &Info) -> String {
         ("nodejs", "nodejs", ""),
         ("python", "python", ""),
         ("bun", "bun", ""),
+        ("kotlin", "kotlin", "bin"),
     ] {
         if !info.version(tool).is_empty() {
             // "bun" = a bun.exe placed directly in bin/bun
@@ -57,6 +58,10 @@ pub fn env_script(info: &Info) -> String {
         }
     }
     path.push(windows(bin.join("composer")));
+    // added here because a window opened before Rust was installed does not have it yet
+    if let Some(user) = std::env::var_os("USERPROFILE").filter(|_| !info.version("rust").is_empty()) {
+        path.push(windows(Path::new(&user).join(r".cargo\bin").to_path_buf()));
+    }
     let mut script = String::from("@echo off\r\n");
     let user = info.base.join("usr/user.cmd");
     if user.is_file() {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Composer is installed together with PHP (official phar, SHA-256 checked); `zrserve install composer latest` adds it to an existing setup.
+- Python can be downloaded from the python.org index, with pip.
+- Kotlin compiler added (needs Java).
+- Rust can be installed on a machine without rustup: the official rustup-init is downloaded and checked first.
+
 ## 0.5.1
 
 ### Fixed

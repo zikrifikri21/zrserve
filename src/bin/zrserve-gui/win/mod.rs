@@ -51,7 +51,7 @@ const EM_SETCUEBANNER: u32 = 0x1501;
 const EDIT_BACK: u32 = 0x00FCFAF8;
 const EDIT_TEXT: u32 = 0x003B291E;
 
-const TOOLS: [(&str, &str, &str, &str); 11] = [
+const TOOLS: [(&str, &str, &str, &str); 12] = [
     // (tool, label, folder in bin, official download page)
     ("php", "PHP", "php", "https://windows.php.net/download/"),
     ("mysql", "MySQL", "mysql", "https://dev.mysql.com/downloads/mysql/"),
@@ -71,6 +71,12 @@ const TOOLS: [(&str, &str, &str, &str); 11] = [
         "Python",
         "python",
         "https://www.python.org/downloads/windows/",
+    ),
+    (
+        "kotlin",
+        "Kotlin",
+        "kotlin",
+        "https://kotlinlang.org/docs/command-line.html",
     ),
     ("bun", "Bun", "bun", "https://github.com/oven-sh/bun/releases"),
     ("rust", "Rust", "rust", "https://www.rust-lang.org/tools/install"),

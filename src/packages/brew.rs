@@ -19,7 +19,7 @@ fn brew() -> Result<PathBuf> {
 
 /// Homebrew's name for a tool and a series: php and 8.4 give php@8.4.
 fn formula(tool: &str, version: &str) -> Result<String> {
-    if version.is_empty() || version == "latest" || !matches!(tool, "php" | "mysql" | "postgresql") {
+    if version.is_empty() || version == "latest" || !matches!(tool, "php" | "mysql" | "postgresql" | "python") {
         return Ok(tool.to_owned());
     }
     if !valid_version(version) {
@@ -66,8 +66,11 @@ pub(super) fn sync(tool: &Tool, home: &Path) {
 pub fn available(tool: &str) -> Result<()> {
     find(tool)?;
     match tool {
-        "rust" => Err("no online list, type stable, beta or a version such as 1.90.0".into()),
-        "nginx" | "mailpit" => {
+        "rust" => {
+            println!("stable");
+            Ok(())
+        }
+        "nginx" | "mailpit" | "kotlin" => {
             println!("latest");
             Ok(())
         }
@@ -98,11 +101,23 @@ pub fn install(config: &Config, name: &str, version: &str) -> Result<()> {
     if name == "rust" {
         return install_rust(version);
     }
+    if name == "composer" {
+        return brew_install("composer");
+    }
     let tool = find(name)?;
     let formula = formula(name, version)?;
+    brew_install(&formula)?;
+    sync(tool, &home(config, tool));
+    if name == "php" && brew_install("composer").is_err() {
+        println!("composer was not installed; try: zrserve install composer latest");
+    }
+    Ok(())
+}
+
+fn brew_install(formula: &str) -> Result<()> {
     println!("Homebrew is installing {formula}");
     let status = Command::new(brew()?)
-        .args(["install", &formula])
+        .args(["install", formula])
         .env("HOMEBREW_NO_AUTO_UPDATE", "1")
         .env("HOMEBREW_NO_INSTALL_CLEANUP", "1")
         .env("HOMEBREW_NO_ENV_HINTS", "1")
@@ -110,7 +125,6 @@ pub fn install(config: &Config, name: &str, version: &str) -> Result<()> {
     if !status.success() {
         return Err(format!("brew install {formula} failed").into());
     }
-    sync(tool, &home(config, tool));
     println!("installed: {formula}");
     Ok(())
 }

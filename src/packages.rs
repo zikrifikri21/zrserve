@@ -62,6 +62,8 @@ const TOOLS: &[Tool] = &[
         Some("postgresql"),
     ),
     tool("mailpit", "mailpit", "bin/mailpit", "", &["bin"], Some("mailpit")),
+    tool("python", "python", "libexec/bin/python", "", &["libexec/bin"], None),
+    tool("kotlin", "kotlin", "bin/kotlinc", "", &["bin"], None),
     // Rust is managed by rustup (toolchains live in ~/.rustup), not by a folder in bin
     tool("rust", "rust", "", "", &[], None),
 ];
@@ -83,6 +85,7 @@ const TOOLS: &[Tool] = &[
     tool("maven", "java", "bin/mvn.cmd", "apache-maven", &["bin"], None),
     tool("gradle", "gradle", "bin/gradle.bat", "", &["bin"], None),
     tool("nodejs", "nodejs", "node.exe", "", &[""], None),
+    tool("kotlin", "kotlin", "bin/kotlinc.bat", "", &["bin"], None),
     tool("python", "python", "python.exe", "", &["", "Scripts"], None),
     tool("bun", "bun", "bun.exe", "bun-", &[""], None),
     // Rust is managed by rustup (toolchains live in ~/.rustup), not by a folder in bin
@@ -112,11 +115,27 @@ fn folder_of(config: &Config, tool: &Tool, folder: &str) -> PathBuf {
 
 // ---------- Rust through rustup ----------
 
+/// Where rustup puts cargo and itself. A process started before rustup was installed lacks it in PATH.
+fn cargo_bin() -> Option<PathBuf> {
+    let home = std::env::var_os("CARGO_HOME").map(PathBuf::from).or_else(|| {
+        let user = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+        Some(PathBuf::from(user).join(".cargo"))
+    })?;
+    Some(home.join("bin"))
+}
+
+fn rustup_program() -> PathBuf {
+    cargo_bin()
+        .map(|dir| dir.join(exe("rustup")))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| "rustup".into())
+}
+
 fn rustup(args: &[&str]) -> Result<std::process::Output> {
-    Command::new("rustup")
+    Command::new(rustup_program())
         .args(args)
         .output()
-        .map_err(|e| format!("cannot run rustup ({e}); install it from https://rustup.rs").into())
+        .map_err(|e| format!("cannot run rustup ({e}); install a Rust version first").into())
 }
 
 /// Toolchain names from the output of `rustup toolchain list`.
@@ -151,6 +170,10 @@ fn install_rust(version: &str) -> Result<()> {
     if !valid_version(version) && !matches!(version, "stable" | "beta" | "nightly") {
         return Err(format!("enter a version number, stable, beta or nightly: {version}").into());
     }
+    let first = rustup(&["--version"]).is_err();
+    if first {
+        bootstrap_rustup()?;
+    }
     println!("rustup is installing {version}");
     rustup_run(&[
         "toolchain",
@@ -161,7 +184,74 @@ fn install_rust(version: &str) -> Result<()> {
         "--component",
         "clippy,rustfmt",
         "--no-self-update",
-    ])
+    ])?;
+    if first {
+        // so that cargo works in every new terminal, not only in the ones zrserve opens
+        rustup_run(&["default", version])?;
+        println!("Rust is ready; open a new terminal and run: cargo --version");
+    }
+    Ok(())
+}
+
+/// The official rustup installer, checked against its published SHA-256.
+fn bootstrap_rustup() -> Result<()> {
+    let arch = std::env::consts::ARCH;
+    let target = if cfg!(windows) {
+        "x86_64-pc-windows-msvc".to_owned()
+    } else {
+        format!("{arch}-apple-darwin")
+    };
+    let url = format!(
+        "https://static.rust-lang.org/rustup/dist/{target}/{}",
+        exe("rustup-init")
+    );
+    let file = std::env::temp_dir().join(exe(&format!("zrserve-rustup-init-{}", std::process::id())));
+    println!("rustup is not installed; downloading {url}");
+    fetch(&url, &file)?;
+    let result = run_rustup_init(&url, &file);
+    let _ = fs::remove_file(&file);
+    result
+}
+
+fn run_rustup_init(url: &str, file: &Path) -> Result<()> {
+    verify(file, "SHA256", &format!("{url}.sha256"), "rustup-init")?;
+    let mut command = Command::new(file);
+    command.args(["-y", "--default-toolchain", "none", "--profile", "minimal"]);
+    #[cfg(windows)]
+    if !has_msvc() {
+        // the MSVC toolchain needs Visual Studio's linker; the GNU one brings its own
+        println!("Visual Studio C++ tools not found: using the GNU toolchain");
+        command.args(["--default-host", "x86_64-pc-windows-gnu"]);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(file, fs::Permissions::from_mode(0o700))?;
+        println!("note: building needs Apple's command line tools (xcode-select --install)");
+    }
+    if !command.status()?.success() {
+        return Err("rustup-init failed".into());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn has_msvc() -> bool {
+    let Some(programs) = std::env::var_os("ProgramFiles(x86)") else {
+        return false;
+    };
+    Command::new(PathBuf::from(programs).join("Microsoft Visual Studio/Installer/vswhere.exe"))
+        .args([
+            "-latest",
+            "-products",
+            "*",
+            "-property",
+            "installationPath",
+            "-requires",
+        ])
+        .arg("Microsoft.VisualStudio.Component.VC.Tools.x86.x64")
+        .output()
+        .is_ok_and(|o| !o.stdout.is_empty())
 }
 
 fn installed(config: &Config, tool: &Tool) -> Vec<String> {
@@ -200,6 +290,9 @@ pub fn tool_path(config: &Config) -> Vec<PathBuf> {
         }
     }
     out.push(config.base.join("bin/composer"));
+    if config.versions.contains_key("rust") {
+        out.extend(cargo_bin());
+    }
     out
 }
 
@@ -233,7 +326,100 @@ pub fn list(config: &Config, only: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+// ---------- Composer ----------
+
+/// PHP projects need Composer and PHP does not ship it: the official phar into <base>/bin/composer.
+#[cfg(windows)]
+fn composer(config: &Config) -> Result<()> {
+    let dir = config.base.join("bin/composer");
+    if dir.join("composer.bat").is_file() {
+        println!("composer is already installed");
+        return Ok(());
+    }
+    fs::create_dir_all(&dir)?;
+    let url = "https://getcomposer.org/download/latest-stable/composer.phar";
+    let part = dir.join(".zr-download.part");
+    println!("downloading {url}");
+    fetch(url, &part)?;
+    verify(&part, "SHA256", &format!("{url}.sha256sum"), "composer.phar")?;
+    fs::rename(&part, dir.join("composer.phar"))?;
+    fs::write(
+        dir.join("composer.bat"),
+        "@echo off\r\nphp \"%~dp0composer.phar\" %*\r\n",
+    )?;
+    println!("installed: composer");
+    Ok(())
+}
+
+/// PHP is usable without it, so a failure here only warns.
+#[cfg(windows)]
+fn add_composer(config: &Config) {
+    if let Err(e) = composer(config) {
+        println!("composer was not installed ({e}); try: zrserve install composer latest");
+    }
+}
+
 // ---------- official sources ----------
+
+#[cfg(unix)]
+fn fetch(url: &str, file: &Path) -> Result<()> {
+    let out = Command::new("/usr/bin/curl")
+        .args([
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--connect-timeout",
+            "20",
+            "-o",
+        ])
+        .arg(file)
+        .arg(url)
+        .output()?;
+    if !out.status.success() {
+        return Err(format!("{url}: {}", String::from_utf8_lossy(&out.stderr).trim()).into());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn fetch(url: &str, file: &Path) -> Result<()> {
+    curl(&["-o", &slash(file)], url).map(drop)
+}
+
+#[cfg(unix)]
+fn hash(file: &Path, _sha256: &str) -> Result<String> {
+    let out = Command::new("/usr/bin/shasum").args(["-a", "256"]).arg(file).output()?;
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase())
+}
+
+/// `value` is the checksum itself or the https URL of a checksum file that names `name`.
+fn verify(part: &Path, algorithm: &str, value: &str, name: &str) -> Result<()> {
+    let expected = if value.starts_with("https://") {
+        let sums_file = part.with_extension("sums");
+        fetch(value, &sums_file)?;
+        let sums = fs::read_to_string(&sums_file)?;
+        fs::remove_file(&sums_file)?;
+        // SHASUMS has many lines; a .sha* file holds a single value
+        let line = sums.lines().find(|l| l.ends_with(name)).or_else(|| sums.lines().next());
+        line.and_then(|l| l.split_whitespace().next())
+            .unwrap_or_default()
+            .to_owned()
+    } else {
+        value.to_owned()
+    };
+    if !hash(part, algorithm)?.eq_ignore_ascii_case(&expected) {
+        fs::remove_file(part)?;
+        return Err(format!("{algorithm} does not match, download discarded").into());
+    }
+    println!("{algorithm} matches");
+    Ok(())
+}
 
 #[cfg(windows)]
 fn system(exe: &str) -> PathBuf {
@@ -356,6 +542,16 @@ fn listing(tool: &str) -> Result<Vec<String>> {
             ),
             2,
         ),
+        // Maven Central has every release and, unlike the GitHub API, no rate limit
+        "kotlin" => latest_per(
+            between(
+                &text("https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-compiler/maven-metadata.xml")?,
+                "<version>",
+                "</version>",
+            ),
+            2,
+        ),
+        "python" => latest_per(python_releases()?.into_iter().map(|r| r.0).collect(), 2),
         "nginx" => latest_per(
             between(
                 &text("https://nginx.org/en/download.html")?,
@@ -430,6 +626,35 @@ fn listing(tool: &str) -> Result<Vec<String>> {
         other => return Err(format!("{other}: no online list, type the version number").into()),
     };
     found.truncate(12);
+    if tool == "rust" {
+        found.insert(0, "stable".into());
+    }
+    Ok(found)
+}
+
+/// (version, zip URL, SHA-256) of every 64-bit CPython in python.org's own index.
+#[cfg(windows)]
+fn python_releases() -> Result<Vec<(String, String, String)>> {
+    const INDEX: &str = "https://www.python.org/ftp/python/";
+    let mut page = Some("index-windows.json".to_owned());
+    let mut found = Vec::new();
+    // the index is split into a few pages; the limit stops a loop
+    for _ in 0..8 {
+        let Some(name) = page.take() else { break };
+        let data = json(&format!("{INDEX}{name}"))?;
+        for r in data["versions"].as_array().into_iter().flatten() {
+            let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+            let (version, url) = (text(&r["sort-version"]), text(&r["url"]));
+            // leaves out 32-bit, ARM, free-threaded and test builds, and pre-releases
+            if valid_version(&version)
+                && url.starts_with(INDEX)
+                && url.ends_with(&format!("/python-{version}-amd64.zip"))
+            {
+                found.push((version, url, text(&r["hash"]["sha256"])));
+            }
+        }
+        page = data["next"].as_str().filter(|n| !n.contains('/')).map(str::to_owned);
+    }
     Ok(found)
 }
 
@@ -460,6 +685,23 @@ fn source(tool: &str, v: &str) -> Result<Download> {
             Download {
                 checksum: Some(("SHA256", format!("{url}.sha256"))),
                 urls: vec![url],
+            }
+        }
+        "kotlin" => {
+            let url = format!("https://github.com/JetBrains/kotlin/releases/download/v{v}/kotlin-compiler-{v}.zip");
+            Download {
+                checksum: Some(("SHA256", format!("{url}.sha256"))),
+                urls: vec![url],
+            }
+        }
+        "python" => {
+            let (_, url, sum) = python_releases()?
+                .into_iter()
+                .find(|r| r.0 == v)
+                .ok_or(format!("Python {v} has no official zip; pick one from the online list"))?;
+            Download {
+                urls: vec![url],
+                checksum: Some(("SHA256", sum)),
             }
         }
         "maven" => {
@@ -558,6 +800,9 @@ fn hash(file: &Path, algorithm: &str) -> Result<String> {
 
 #[cfg(windows)]
 pub fn install(config: &Config, name: &str, version: &str) -> Result<()> {
+    if name == "composer" {
+        return composer(config);
+    }
     let tool = find(name)?;
     if name == "rust" {
         return install_rust(version);
@@ -590,26 +835,7 @@ pub fn install(config: &Config, name: &str, version: &str) -> Result<()> {
     let file = url.rsplit('/').next().unwrap_or("paket.zip").replace("%2B", "+");
 
     match &download.checksum {
-        Some((algorithm, value)) => {
-            let expected = if value.starts_with("https://") {
-                let sums = text(value)?;
-                // SHASUMS has many lines; a .sha* file holds a single value
-                let line = sums
-                    .lines()
-                    .find(|l| l.ends_with(&file))
-                    .or_else(|| sums.lines().next());
-                line.and_then(|l| l.split_whitespace().next())
-                    .unwrap_or_default()
-                    .to_owned()
-            } else {
-                value.clone()
-            };
-            if !hash(&part, algorithm)?.eq_ignore_ascii_case(&expected) {
-                fs::remove_file(&part)?;
-                return Err(format!("{algorithm} does not match, download discarded").into());
-            }
-            println!("{algorithm} matches");
-        }
+        Some((algorithm, value)) => verify(&part, algorithm, value, &file)?,
         None => println!("note: this source has no checksum; HTTPS only"),
     }
     // Bun uses one zip name for every version, so the version is added
@@ -620,7 +846,11 @@ pub fn install(config: &Config, name: &str, version: &str) -> Result<()> {
     };
     let zip = dir.join(&file);
     fs::rename(&part, &zip)?;
-    extract(config, name, &file)
+    extract(config, name, &file)?;
+    if name == "php" {
+        add_composer(config);
+    }
+    Ok(())
 }
 
 // ---------- extraction ----------
@@ -658,7 +888,7 @@ pub fn extract(config: &Config, name: &str, file: &str) -> Result<()> {
     // the top folder gives the name unless missing or generic (PostgreSQL: "pgsql")
     let stem = file.strip_suffix(".zip").unwrap_or(file);
     let folder = match single.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str()) {
-        Some(top) if top != "pgsql" && !top.starts_with("bun-windows") => top.to_owned(),
+        Some(top) if top != "pgsql" && top != "kotlinc" && !top.starts_with("bun-windows") => top.to_owned(),
         _ => stem.to_owned(),
     };
     let target = dir.join(&folder);
@@ -713,6 +943,16 @@ fn prepare(name: &str, folder: &Path) -> Result<()> {
             ini += "zend_extension=php_opcache.dll\n";
         }
         fs::write(folder.join("php.ini"), ini)?;
+    }
+    if name == "python" {
+        // the official zip has the pip module but no pip.exe; a batch file keeps the folder movable
+        let scripts = folder.join("Scripts");
+        fs::create_dir_all(&scripts)?;
+        for file in ["pip.bat", "pip3.bat"] {
+            if !scripts.join("pip.exe").is_file() {
+                fs::write(scripts.join(file), "@\"%~dp0..\\python.exe\" -m pip %*\r\n")?;
+            }
+        }
     }
     if name == "mysql" && !folder.join("my.ini").exists() {
         fs::write(folder.join("my.ini"), "[mysqld]\nmax_allowed_packet=512M\n")?;
@@ -810,6 +1050,10 @@ pub fn select(config: &Config, path: &Path, name: &str, folder: &str) -> Result<
     };
     fs::write(path, new)?;
     println!("{name} is now {folder}");
+    #[cfg(windows)]
+    if name == "php" {
+        add_composer(config);
+    }
     if let Some(service) = restart {
         services::start(&crate::load()?, Some(service))?;
     }
@@ -841,7 +1085,8 @@ pub fn adopt(config: &Config, path: &Path) -> Result<()> {
 
 /// After installing: if the tool has no selected version yet, select one.
 pub fn select_first(config: &Config, path: &Path, name: &str) -> Result<()> {
-    if config.versions.contains_key(name) {
+    // Composer has no versions to choose from
+    if name == "composer" || config.versions.contains_key(name) {
         return Ok(());
     }
     match installed(config, find(name)?).pop() {

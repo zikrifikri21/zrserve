@@ -804,30 +804,22 @@ fn versions(ui: &mut Ui) {
         a.report_error(result);
     });
     ui.button("Rescan", true, |a| a.refresh_installed());
-    if tool != "python" && tool != "mysql" {
+    if tool != "mysql" {
         ui.button("Show online versions", free, move |a| {
             a.package_job("online", &["available", tool])
         });
     }
     ui.newline();
-    if tool != "python" {
-        let hint = match tool {
-            "java" => "major, e.g. 17",
-            "rust" => "stable or e.g. 1.90.0",
-            _ => "exact version, e.g. 8.4.3",
-        };
-        ui.input(Field::Version, 190.0, hint);
-        let typed = ui.app.value(Field::Version).trim().to_owned();
-        ui.button("Download", free && !typed.is_empty(), move |a| {
-            a.package_job("install", &["install", tool, &typed])
-        });
-    } else {
-        ui.note(
-            "Python: download manually, then extract it into this folder.",
-            12.0,
-            S700,
-        );
-    }
+    let hint = match tool {
+        "java" => "major, e.g. 17",
+        "rust" => "stable or e.g. 1.90.0",
+        _ => "exact version, e.g. 8.4.3",
+    };
+    ui.input(Field::Version, 190.0, hint);
+    let typed = ui.app.value(Field::Version).trim().to_owned();
+    ui.button("Download", free && !typed.is_empty(), move |a| {
+        a.package_job("install", &["install", tool, &typed])
+    });
     if let Some((kind, _)) = &v.job {
         let done = std::fs::metadata(folder.join(".zr-download.part"))
             .map(|m| m.len() / 1_000_000)

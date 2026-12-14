@@ -40,6 +40,9 @@ Name: "nginx"; Description: "Nginx web server (downloaded)"; Types: typical full
 Name: "php"; Description: "PHP (downloaded)"; Types: typical full
 Name: "mysql"; Description: "MySQL (downloaded, large)"; Types: typical full
 Name: "postgresql"; Description: "PostgreSQL (downloaded, large)"; Types: full
+Name: "python"; Description: "Python (downloaded)"; Types: full
+Name: "kotlin"; Description: "Kotlin compiler (downloaded, needs Java)"; Types: full
+Name: "rust"; Description: "Rust with Cargo (downloaded by rustup, large)"; Types: full
 Name: "nodejs"; Description: "Node.js (downloaded)"; Types: full
 Name: "bun"; Description: "Bun (downloaded)"; Types: full
 Name: "java"; Description: "Java JDK (downloaded)"; Types: full
@@ -70,6 +73,9 @@ Filename: "{app}\zrserve.exe"; Parameters: "install bun latest"; WorkingDir: "{a
 Filename: "{app}\zrserve.exe"; Parameters: "install java latest"; WorkingDir: "{app}"; Flags: runhidden; StatusMsg: "Downloading Java..."; Components: java
 Filename: "{app}\zrserve.exe"; Parameters: "install maven latest"; WorkingDir: "{app}"; Flags: runhidden; StatusMsg: "Downloading Maven..."; Components: maven
 Filename: "{app}\zrserve.exe"; Parameters: "install gradle latest"; WorkingDir: "{app}"; Flags: runhidden; StatusMsg: "Downloading Gradle..."; Components: gradle
+Filename: "{app}\zrserve.exe"; Parameters: "install python latest"; WorkingDir: "{app}"; Flags: runhidden; StatusMsg: "Downloading Python..."; Components: python
+Filename: "{app}\zrserve.exe"; Parameters: "install kotlin latest"; WorkingDir: "{app}"; Flags: runhidden; StatusMsg: "Downloading Kotlin..."; Components: kotlin
+Filename: "{app}\zrserve.exe"; Parameters: "install rust stable"; WorkingDir: "{app}"; Flags: runhidden; StatusMsg: "Installing Rust..."; Components: rust
 Filename: "{app}\zrserve-gui.exe"; Description: "Start zrserve"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
